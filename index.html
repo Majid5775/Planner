@@ -242,7 +242,7 @@ const crunch=s=>{const p=phaseOf(s);return p&&(p.id==='c1'||p.id==='c2')};
 const longLang=s=>{const p=phaseOf(s);return p&&(p.id==='wb'||p.id==='pe')};
 const overlaps=(a,b)=>toMin(a.start)<toMin(b.end)&&toMin(b.start)<toMin(a.end);
 
-function buildDay(date,st){
+function buildBase(date,st){
   const ov=(st.ov&&st.ov[date])||{};
   let school=S.filter(e=>e.date===date&&!e.optional).map(e=>{const o=st.schoolOv[e.uid];return o?{...e,...o,moved:true}:e}).filter(e=>!e.removed&&e.date===date);
   Object.values(st.schoolOv).forEach(o=>{if(o.added&&o.date===date)school.push({...o,cat:o.cat||'CLASS',school:true,moved:true})});
@@ -286,7 +286,16 @@ function buildDay(date,st){
   return [...school.map(e=>({...e,id:e.uid})),...per,...opt.map(e=>({...e,id:e.uid}))].sort((a,b)=>toMin(a.start)-toMin(b.start)||(a.school?-1:1));
 }
 
-/* ---------- exams ---------- */
+function buildDay(date,st){
+  const list=buildBase(date,st);const c=(st.custom||{})[date];if(!c)return list;
+  const hide=c.hide||{},edit=c.edit||{};
+  let out=list.filter(b=>!hide[b.id]).map(b=>edit[b.id]?{...b,...edit[b.id],edited:true}:b);
+  out=out.concat((c.add||[]).map(a=>({...a,custom:true})));
+  const key=b=>b.flex?(b.school?-1:22*60+30):toMin(b.start);
+  return out.map((b,i)=>[b,i]).sort((x,y)=>key(x[0])-key(y[0])||x[1]-y[1]).map(x=>x[0]);
+}
+
+/* ---------- exams-data ---------- */
 const EXAMS=[
  {id:'optim',t:'Optimisation linéaire et non-linéaire',d:'2026-12-17',s:'08:00',e:'09:30',allowed:'Campus exam: paper documents, calculator and writing material. Only the Campus page may be open.',prep:['Print TD1–TD8 + PROJ1–PROJ4 solutions','Tab the binder by method (simplex, duality, KKT, gradient)','Full timed mock (Wed Dec 16, 17:00)','Laptop charged, calculator packed']},
  {id:'pilot',t:'Gestion et pilotage d\'entreprise',d:'2026-12-17',s:'11:30',e:'13:00',allowed:'Campus QCM: all digital documents and course notes, calculator.',prep:['One folder per topic: marketing, compta, gestion financière','Index the folders so any topic opens in 10 s','QCM drill (Tue Dec 15 evening)','Redo Gestion financière TD 1B, 2B, 3B']},
@@ -386,7 +395,7 @@ function parseIcs(text){
 
 /* ---------- state ---------- */
 const KEY='masterplan-tracker-v1';
-const DEF={v:1,ideas:[],done:{},habits:{},ov:{},exams:{},apps:[],outreach:0,skills:{},lang:{esLT:0,esDS:0,deNW:0,zhW:0},anki:{},meals:{picked:{},grocery:{},staples:{}},timer:null,schoolOv:{},open:{today:true,exams:true,job:false,skills:false,lang:false,meals:false,cal:false,rules:false}};
+const DEF={v:1,custom:{},ideas:[],done:{},habits:{},ov:{},exams:{},apps:[],outreach:0,skills:{},lang:{esLT:0,esDS:0,deNW:0,zhW:0},anki:{},meals:{picked:{},grocery:{},staples:{}},timer:null,schoolOv:{},open:{today:true,exams:true,job:false,skills:false,lang:false,meals:false,cal:false,rules:false}};
 const load=()=>{try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);return {...DEF,...o,lang:{...DEF.lang,...o.lang},meals:{...DEF.meals,...o.meals},open:{...DEF.open,...o.open}}}}catch(e){}return DEF};
 const mergeState=o=>({...DEF,...o,lang:{...DEF.lang,...(o.lang||{})},meals:{...DEF.meals,...(o.meals||{})},open:{...DEF.open,...(o.open||{})}});
 const CFG=window.PLANNER_CONFIG||{};
@@ -435,7 +444,7 @@ function Account({close,session,sync,pull,flash}){
     flash('Signed in · syncing');close()};
   const inp='w-full rounded-xl bg-white/5 ring-1 ring-white/15 px-3 min-h-[48px]';
   return html`<${motion.div} initial=${{opacity:0}} animate=${{opacity:1}} exit=${{opacity:0}} className="fixed inset-0 z-50 bg-black/70 grid place-items-center p-4" onClick=${close}>
-    <div className=${card+' bg-[#12161d] p-5 w-full max-w-md grid gap-3'} onClick=${e=>e.stopPropagation()}>
+    <div className=${'rounded-2xl ring-1 ring-white/10 bg-[#12161d] p-5 w-full max-w-md grid gap-3'} onClick=${e=>e.stopPropagation()}>
       <div className="flex items-center gap-2"><${Ic} n="Cloud" s=${20}/><div className="font-d text-lg font-bold flex-1">Sync between devices</div><button className="w-10 h-10 grid place-items-center rounded-lg hover:bg-white/10" aria-label="Close" onClick=${close}><${Ic} n="X"/></button></div>
       ${!SB?html`<p className="text-sm text-slate-300">Sync isn't set up yet: add your Supabase project address and public key to config.js (see the README). Until then everything is saved on this device.</p>`
       :session?html`<p className="text-sm text-slate-300">Signed in as <b>${session.user.email}</b>. Your progress syncs automatically whenever this app is open and online.</p>
@@ -566,7 +575,7 @@ function App(){
       </div>
     </${motion.section}>
 
-    <${TodaySection} st=${st} set=${set} sel=${sel} setView=${setView} today=${today} nowMin=${inRange&&sel===realToday?nowMin:-1} toggle=${toggle} doneKey=${doneKey} save=${save}/>
+    <${TodaySection} st=${st} set=${set} sel=${sel} setView=${setView} today=${today} nowMin=${inRange&&sel===realToday?nowMin:-1} toggle=${toggle} doneKey=${doneKey} save=${save} flash=${flash}/>
     <${ExamsSection} st=${st} set=${set} now=${now}/>
     <${JobSection} st=${st} set=${set} today=${realToday}/>
     <${SkillsSection} st=${st} set=${set} today=${today}/>
@@ -579,14 +588,14 @@ function App(){
   <${Toast} msg=${toast}/>
   <${AnimatePresence}>${acct&&html`<${Account} close=${()=>setAcct(false)} session=${session} sync=${sync} pull=${pull} flash=${flash}/>`}</${AnimatePresence}>
   <${AnimatePresence}>${paste!==null&&html`<${motion.div} initial=${{opacity:0}} animate=${{opacity:1}} exit=${{opacity:0}} className="fixed inset-0 z-50 bg-black/70 grid place-items-center p-4" onClick=${()=>setPaste(null)}>
-    <div className=${card+' bg-[#12161d] p-5 w-full max-w-2xl grid gap-3'} onClick=${e=>e.stopPropagation()}>
+    <div className=${'rounded-2xl ring-1 ring-white/10 bg-[#12161d] p-5 w-full max-w-2xl grid gap-3'} onClick=${e=>e.stopPropagation()}>
       <div className="font-d text-lg font-bold">Paste a backup</div>
       <p className="text-sm text-slate-400">Paste the text from Export JSON (from the old tracker or another device). It replaces what this app holds now.</p>
       <textarea value=${paste} onChange=${e=>setPaste(e.target.value)} placeholder='{"v":1, …}' className="h-60 rounded-xl bg-black/40 p-3 text-xs font-mono ring-1 ring-white/10"></textarea>
       <div className="flex gap-2 justify-end"><button className=${btn} onClick=${()=>setPaste(null)}>Cancel</button><button className=${btnP} onClick=${()=>{if(importText(paste))setPaste(null)}}><${Ic} n="Check"/>Import</button></div>
     </div></${motion.div}>`}</${AnimatePresence}>
   <${AnimatePresence}>${copyBox&&html`<${motion.div} initial=${{opacity:0}} animate=${{opacity:1}} exit=${{opacity:0}} className="fixed inset-0 z-50 bg-black/70 grid place-items-center p-4" onClick=${()=>setCopyBox(null)}>
-    <div className=${card+' bg-[#12161d] p-5 w-full max-w-2xl grid gap-3'} onClick=${e=>e.stopPropagation()}>
+    <div className=${'rounded-2xl ring-1 ring-white/10 bg-[#12161d] p-5 w-full max-w-2xl grid gap-3'} onClick=${e=>e.stopPropagation()}>
       <div className="font-d text-lg font-bold">Copy ${copyBox.filename}</div>
       <p className="text-sm text-slate-400">The file couldn't be saved here. Copy the text and paste it into a file named ${copyBox.filename}.</p>
       <textarea readOnly value=${copyBox.data} className="h-60 rounded-xl bg-black/40 p-3 text-xs font-mono ring-1 ring-white/10"></textarea>
@@ -626,9 +635,48 @@ function Timer({st,set,now,cur,next}){
   </div>`;
 }
 
+/* ---------- task editor ---------- */
+const CATOPTS=['CLASS','EVAL','TAPE','REV','A','B','JOB','BP','RUN','LIFT','CLIMB','LANG','MEAL','GROC','REVIEW','TRAVEL','HABIT','RESET','READ'];
+function TaskEditor({ed,close,set,flash}){
+  const b=ed.block||{};const isNew=!ed.block;
+  const [f,setF]=useState({title:b.title||'',cat:b.cat||'REV',date:ed.date,flex:!!b.flex,start:b.flex||!b.start?'18:00':b.start,end:b.flex||!b.end?'19:00':b.end});
+  const [err,setErr]=useState('');
+  const inp='w-full rounded-xl bg-white/5 ring-1 ring-white/15 px-3 min-h-[48px]';
+  const save=e=>{e.preventDefault();const t=f.title.trim();if(!t){setErr('Give the task a name.');return}
+    if(!f.flex&&toMin(f.end)<=toMin(f.start)){setErr('End time must be after start time.');return}
+    const v={title:t,cat:f.cat,flex:f.flex,start:f.flex?'00:00':f.start,end:f.flex?'00:00':f.end};
+    set(s=>{let custom={...(s.custom||{})};
+      const put=(d,fn)=>{const o=custom[d]||{};const x={add:[...(o.add||[])],hide:{...(o.hide||{})},edit:{...(o.edit||{})}};fn(x);custom={...custom,[d]:x}};
+      if(isNew)put(f.date,x=>x.add.push({id:'c'+Date.now(),...v}));
+      else if(b.custom){put(ed.date,x=>{x.add=x.add.filter(a=>a.id!==b.id)});put(f.date,x=>x.add.push({id:b.id,...v}))}
+      else if(f.date===ed.date)put(ed.date,x=>{x.edit[b.id]=v});
+      else{put(ed.date,x=>{x.hide[b.id]=true});put(f.date,x=>x.add.push({id:'c'+Date.now(),...v}))}
+      return {...s,custom}});
+    flash(isNew?'Task added':f.date!==ed.date?'Moved to '+fmtDay(f.date):'Task updated');close()};
+  const del=()=>{set(s=>{const custom={...(s.custom||{})};const x={...(custom[ed.date]||{})};
+      if(b.custom)x.add=(x.add||[]).filter(a=>a.id!==b.id);else x.hide={...(x.hide||{}),[b.id]:true};
+      custom[ed.date]=x;return {...s,custom}});flash('Task removed');close()};
+  return html`<${motion.div} initial=${{opacity:0}} animate=${{opacity:1}} exit=${{opacity:0}} className="fixed inset-0 z-50 bg-black/70 grid place-items-end sm:place-items-center p-0 sm:p-4" onClick=${close}>
+    <${motion.form} initial=${{y:40}} animate=${{y:0}} onSubmit=${save} className=${'rounded-2xl ring-1 ring-white/10 bg-[#12161d] p-5 w-full sm:max-w-md grid gap-3 rounded-b-none sm:rounded-2xl'} style=${{paddingBottom:'calc(20px + env(safe-area-inset-bottom))'}} onClick=${e=>e.stopPropagation()}>
+      <div className="flex items-center gap-2"><div className="font-d text-lg font-bold flex-1">${isNew?'Add a task':'Edit or move task'}</div><button type="button" className="w-10 h-10 grid place-items-center rounded-lg hover:bg-white/10" aria-label="Close" onClick=${close}><${Ic} n="X"/></button></div>
+      <label className="grid gap-1 text-sm">Task<input className=${inp} value=${f.title} onChange=${e=>setF({...f,title:e.target.value})} placeholder="e.g. Call the bank"/></label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="grid gap-1 text-sm">Type<select className=${inp} value=${f.cat} onChange=${e=>setF({...f,cat:e.target.value})}>${CATOPTS.map(k=>html`<option key=${k} value=${k}>${CAT[k].l}</option>`)}</select></label>
+        <label className="grid gap-1 text-sm">Day<select className=${inp} value=${f.date} onChange=${e=>setF({...f,date:e.target.value})}>${DAYS.map(d=>html`<option key=${d} value=${d}>${fmtDay(d)}</option>`)}</select></label>
+      </div>
+      <label className="flex items-center gap-3 text-sm min-h-[40px]"><input type="checkbox" className="w-5 h-5 accent-[#b8f5d0]" checked=${f.flex} onChange=${e=>setF({...f,flex:e.target.checked})}/>Anytime (no fixed hour)</label>
+      ${!f.flex&&html`<div className="grid grid-cols-2 gap-2"><label className="grid gap-1 text-sm">Start<input type="time" className=${inp} value=${f.start} onChange=${e=>setF({...f,start:e.target.value})}/></label><label className="grid gap-1 text-sm">End<input type="time" className=${inp} value=${f.end} onChange=${e=>setF({...f,end:e.target.value})}/></label></div>`}
+      ${err&&html`<p className="text-sm text-rose-300">${err}</p>`}
+      <div className="flex gap-2 pt-1">${!isNew&&html`<button type="button" className=${btn+' text-rose-300'} onClick=${del}><${Ic} n="Trash2"/>Delete</button>`}<span className="flex-1"></span><button type="button" className=${btn} onClick=${close}>Cancel</button><button className=${btnP}><${Ic} n="Check"/>Save</button></div>
+    </${motion.form}></${motion.div}>`;
+}
+
 /* ---------- today & week ---------- */
-function TodaySection({st,set,sel,setView,today,nowMin,toggle,doneKey}){
+function TodaySection({st,set,sel,setView,today,nowMin,toggle,doneKey,flash}){
   const blocks=buildDay(sel,st);
+  const [ed,setEd]=useState(null);
+  const cday=(st.custom||{})[sel]||{};const hiddenIds=Object.keys(cday.hide||{}).filter(k=>cday.hide[k]);
+  const base=hiddenIds.length?buildBase(sel,st):[];const changed=hiddenIds.length||Object.keys(cday.edit||{}).length||(cday.add||[]).length;
   const ov=st.ov[sel]||{};
   const real=blocks.filter(b=>!b.optional);
   const dn=real.filter(b=>st.done[doneKey(sel,b)]).length;
@@ -649,14 +697,23 @@ function TodaySection({st,set,sel,setView,today,nowMin,toggle,doneKey}){
         <div className="mt-1"><${Bar} v=${p} color=${ex?'#fb7185':'#b8f5d0'}/></div>${ex&&html`<div className="text-[10px] text-rose-300 mt-1">exam</div>`}</button>`})}</div></div>
     <div className="scroll mb-4"><div className="flex gap-1.5 min-w-max">${Array.from({length:7},(_,i)=>i+1).map(w=>html`<button key=${w} onClick=${()=>setView(addD(START,(w-1)*7))} className=${'rounded-full px-3 min-h-[36px] text-xs font-semibold ring-1 '+(w===wk?'bg-white text-[#0a0c10] ring-white':'ring-white/15 text-slate-300')}>W${w}</button>`)}</div></div>
 
+    <div className="flex flex-wrap items-center gap-2 mb-3">
+      <button className=${btnP} onClick=${()=>setEd({date:sel})}><${Ic} n="Plus"/>Add task</button>
+      ${changed?html`<button className=${btn} onClick=${()=>{set(s=>{const c={...(s.custom||{})};delete c[sel];return {...s,custom:c}});flash('Day reset to the plan')}}><${Ic} n="RotateCcw"/>Reset day to plan</button>`:null}
+      <span className="text-xs text-slate-400">Tap the pencil on any task to edit, move or delete it.</span>
+    </div>
     <div className="grid lg:grid-cols-[1fr_300px] gap-5">
-      <ul className="grid gap-2">${blocks.map(b=>{const k=doneKey(sel,b),on=!!st.done[k];const live=!b.flex&&nowMin>=toMin(b.start)&&nowMin<toMin(b.end);
+      <div className="grid gap-2 content-start"><ul className="grid gap-2">${blocks.map(b=>{const k=doneKey(sel,b),on=!!st.done[k];const live=!b.flex&&nowMin>=toMin(b.start)&&nowMin<toMin(b.end);
         return html`<${motion.li} layout key=${b.id} className=${'flex items-start gap-3 rounded-xl p-3 ring-1 '+(live?'ring-[#b8f5d0] bg-[#b8f5d0]/[.07]':b.optional?'ring-white/5 opacity-60':'ring-white/10 bg-white/[.02]')}>
           ${b.optional?html`<span className="w-7 h-7 grid place-items-center text-slate-500"><${Ic} n="Info"/></span>`:html`<${Check} on=${on} label=${'Done: '+b.title} onClick=${()=>toggle('done',k)}/>`}
           <div className="flex-1"><div className="flex flex-wrap items-center gap-2"><span className="tabular-nums text-sm text-slate-400">${b.flex?'Anytime':b.start+'–'+b.end}</span><${Badge} k=${b.cat}/>${b.moved&&html`<span className="text-[11px] text-amber-300">updated from .ics</span>`}${live&&html`<span className="text-[11px] font-semibold text-[#b8f5d0]">now</span>`}</div>
-            <div className=${'mt-0.5 '+(on?'line-through text-slate-500':'')}>${b.title}</div></div>
+            <div className=${'mt-0.5 '+(on?'line-through text-slate-500':'')}>${b.title}${b.custom?html` <span className="text-[11px] text-[#b8f5d0]">yours</span>`:b.edited?html` <span className="text-[11px] text-amber-300">edited</span>`:null}</div></div>
+          ${!b.optional&&html`<button className="grid place-items-center w-10 h-10 rounded-lg hover:bg-white/10 text-slate-400" aria-label=${'Edit: '+b.title} title="Edit, move or delete" onClick=${()=>setEd({date:sel,block:b})}><${Ic} n="Pencil" s=${16}/></button>`}
           ${!b.flex&&html`<a href=${gcal(b,sel)} target="_blank" rel="noopener" className="grid place-items-center w-10 h-10 rounded-lg hover:bg-white/10 text-slate-400" aria-label=${'Add to Google Calendar: '+b.title} title="Add to Google Calendar"><${Ic} n="CalendarPlus" s=${18}/></a>`}
         </${motion.li}>`})}</ul>
+      ${hiddenIds.length>0&&html`<div className="rounded-xl p-3 ring-1 ring-white/10 text-sm"><div className="text-slate-400 mb-2">Removed from this day</div>
+        <ul className="grid gap-1">${hiddenIds.map(id=>{const b=base.find(x=>x.id===id);return html`<li key=${id} className="flex items-center gap-2"><span className="flex-1 text-slate-400 line-through">${b?b.title:'Task'}</span><button className=${btn} onClick=${()=>set(s=>{const c={...(s.custom||{})};const x={...c[sel],hide:{...c[sel].hide}};delete x.hide[id];c[sel]=x;return {...s,custom:c}})}>Restore</button></li>`})}</ul></div>`}
+      </div>
       <div className="grid gap-4 content-start">
         <div className=${card+' p-4'}><div className="font-semibold mb-2 flex items-center gap-2"><${Ic} n="Flame"/>Daily habits</div>
           <ul className="grid gap-2">${HABITS.map(([k,l])=>html`<li key=${k} className="flex items-center gap-2 text-sm"><${Check} on=${hab[k]} label=${l} onClick=${()=>set(s=>({...s,habits:{...s.habits,[sel]:{...(s.habits[sel]||{}),[k]:!hab[k]}}}))}/>${l}</li>`)}</ul></div>
@@ -664,6 +721,7 @@ function TodaySection({st,set,sel,setView,today,nowMin,toggle,doneKey}){
           <div className="grid gap-2">${[['moveRun','Move run to the afternoon (08:00 conflict)',hasRun],['gym','Climbing wall closed → gym upper/grip',hasClimb],['dropSkill','Evening class: drop the skill block',true],['minimum','Minimum day (sick or exhausted)',true]].filter(x=>x[2]).map(([k,l])=>html`<label key=${k} className="flex items-center gap-3 text-sm min-h-[40px] cursor-pointer"><span className=${'relative w-11 h-6 rounded-full transition '+(ov[k]?'bg-[#b8f5d0]':'bg-white/15')}><input type="checkbox" className="sr-only" checked=${!!ov[k]} onChange=${()=>setOv(k)}/><${motion.span} className="absolute top-0.5 w-5 h-5 rounded-full bg-white" animate=${{left:ov[k]?22:2}}/></span>${l}</label>`)}</div></div>
       </div>
     </div>
+    <${AnimatePresence}>${ed&&html`<${TaskEditor} key="ed" ed=${ed} close=${()=>setEd(null)} set=${set} flash=${flash}/>`}</${AnimatePresence}>
   </${Section}>`;
 }
 
