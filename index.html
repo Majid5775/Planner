@@ -92,6 +92,7 @@ const CAT={
  LIFT:{l:'Lift',c:'bg-orange-500/15 text-orange-300 ring-orange-400/30',i:'Dumbbell'},
  CLIMB:{l:'Climb',c:'bg-orange-500/15 text-orange-300 ring-orange-400/30',i:'Mountain'},
  LANG:{l:'Language',c:'bg-teal-500/15 text-teal-300 ring-teal-400/30',i:'Languages'},
+ TRAVEL:{l:'Travel',c:'bg-blue-500/15 text-blue-300 ring-blue-400/30',i:'TrainFront'},
  MEAL:{l:'Meal',c:'bg-stone-400/15 text-stone-200 ring-stone-300/30',i:'Utensils'},
  GROC:{l:'Groceries',c:'bg-lime-500/15 text-lime-300 ring-lime-400/30',i:'ShoppingCart'},
  REVIEW:{l:'Review',c:'bg-yellow-500/15 text-yellow-300 ring-yellow-400/30',i:'ListChecks'},
@@ -174,7 +175,7 @@ const P={
 '2026-12-16':['16:00-16:40|RUN|Run (moved: 08:00 class)','17:00-18:45|REV|Optim full timed mock','19:45-21:15|REV|Pilot review + print Optim paper notes','21:15-21:45|A|Track A: 30 min (exam week)'],
 '2026-12-17':['09:45-11:15|REV|Pilot last pass','14:00-17:00|REV|ConcepIngeSys review + build recto/verso sheet','17:30-18:30|LIFT|Lift: upper push/pull','19:45-21:15|REV|Enjeux: write the handwritten R/V page','21:15-21:45|B|Track B: 30 min (exam week)'],
 '2026-12-18':['10:00-13:00|REV|Enjeux final review','15:30-16:10|RUN|Run (moved: 08:00 exam)','21:00-21:30|A|Track A: 30 min, then evening off'],
-'2026-12-19':['09:00-10:00|A|Game Dev: start Pong WebGL build (5th weekly slot)','10:00-11:00|GROC|Grocery run','14:00-16:30|B|Track B: drawing + 3D (2.5 h)','17:30-18:30|LIFT|Lift: full body / shoulders / posterior chain'],
+'2026-12-19':['09:00-10:00|A|Game Dev: start Pong WebGL build (5th weekly slot)','10:00-11:00|GROC|Pack for Paris (laptop, charger, sketchbook, book)','11:00-13:00|B|Track B: drawing + 3D (2 h)','14:00-15:00|TRAVEL|Get to the station','15:00-23:00|TRAVEL|Train to Paris · on board: language block, reading, sketchbook'],
 '2026-12-20':['09:00-11:00|JOB|JOB: master CV + 30-company target list','11:30-13:00|REVIEW|Weekly review + school calendar check','13:45-16:00|A|Track A: finish Pong WebGL build + upload to itch.io, then coding'],
 '2026-12-21':['07:00-07:40|RUN|Run','09:00-10:30|BP|BP: revenue + cost hypotheses','14:00-17:00|A|Track A (3 h)','17:30-18:30|LIFT|Lift: lower body + core'],
 '2026-12-22':['09:00-10:30|REV|REV OptimDiscrete TD1–TD4','14:00-17:00|B|Track B (3 h)','18:00-19:00|CLIMB|Gym upper body + grip (replaces climbing)'],
@@ -219,6 +220,23 @@ const P={
 '2027-01-30':['09:00-10:00|A|Game Dev: Unity 60 min (5th weekly slot)','10:00-11:00|GROC|Grocery run','11:00-12:30|JOB|JOB block','14:00-16:30|B|Track B (2.5 h)','17:30-18:30|LIFT|Lift: full body'],
 '2027-01-31':['09:00-11:30|JOB|JOB block','13:00-15:15|A|Track A','15:15-16:00|REVIEW|Month review + February plan']};
 
+const TRIP_FROM='2026-12-19',TRIP_TO='2027-01-02';
+const inTrip=d=>d>=TRIP_FROM&&d<=TRIP_TO;
+const FLEX={
+'2026-12-20':['JOB|JOB: master CV + 30-company target list (2 h)','A|Track A: finish Pong WebGL build + upload to itch.io (aim 2 h)','REVIEW|Weekly review + school calendar check (15 min)'],
+'2026-12-21':['BP|BP: revenue + cost hypotheses (1.5 h)','A|Track A: coding + Unity (aim 1.5–2 h)'],
+'2026-12-22':['REV|REV OptimDiscrete TD1–TD4 (1.5 h)','B|Track B: drawing + 3D (aim 1.5–2 h)'],
+'2026-12-23':['BP|BP: 3-year P&L + break-even (1.5 h)','JOB|JOB block (2 h)','A|Track A: coding + Unity (aim 1.5 h)'],
+'2026-12-24':['REV|REV MecaCont CM1–CM5 (1.5 h)','B|Track B: drawing + 3D (aim 1.5 h)'],
+'2026-12-25':['A|Track A: coding + Unity (optional, 1 h) · public holiday','JOB|JOB block (2 h, or move it to Sunday)'],
+'2026-12-26':['A|Game Dev: Unity 1 h (5th weekly slot)','B|Track B: drawing + 3D (aim 1.5 h)'],
+'2026-12-27':['JOB|JOB block (2 h)','REVIEW|Weekly review + school calendar check (15 min)','A|Track A: coding + Unity (aim 1.5 h)'],
+'2026-12-28':['BP|BP: finalise hypotheses (1.5 h)','A|Track A: coding + Unity (aim 1.5–2 h)'],
+'2026-12-29':['REV|REV OptimDiscrete TD5–TD8 (1.5 h)','B|Track B: drawing + 3D (aim 1.5–2 h)'],
+'2026-12-30':['BP|BP: cash flow + financing plan (1.5 h)','JOB|JOB block (2 h)','A|Track A: coding + Unity (aim 1.5 h)'],
+'2026-12-31':['REV|REV AmeliorCont CM1–CM4 (1.5 h)','B|Track B: drawing + 3D (aim 1.5 h)'],
+'2027-01-01':['A|Track A: coding + Unity (optional, 1 h) · public holiday','JOB|JOB block (2 h, or move it to Sunday)'],
+'2027-01-02':['TRAVEL|Travel back to Albi','A|Game Dev: Unity 1 h (5th weekly slot)','B|Track B: drawing + 3D (aim 1 h)','GROC|Groceries for the week once you\'re home']};
 const LANGS={1:'Spanish',4:'Spanish',2:'German',5:'German',3:'Mandarin',6:'Mandarin',0:'Review: weakest language'};
 const crunch=s=>{const p=phaseOf(s);return p&&(p.id==='c1'||p.id==='c2')};
 const longLang=s=>{const p=phaseOf(s);return p&&(p.id==='wb'||p.id==='pe')};
@@ -230,6 +248,17 @@ function buildDay(date,st){
   Object.values(st.schoolOv).forEach(o=>{if(o.added&&o.date===date)school.push({...o,cat:o.cat||'CLASS',school:true,moved:true})});
   S.forEach(e=>{const o=st.schoolOv[e.uid];if(o&&!o.removed&&o.date===date&&e.date!==date)school.push({...e,...o,moved:true})});
   const opt=S.filter(e=>e.date===date&&e.optional).map(e=>({...e}));
+  if(FLEX[date]){
+    let fl=FLEX[date].map((x,i)=>{const [cat,title]=x.split('|');return {id:date+'-f'+i,start:'00:00',end:'00:00',cat,title,flex:true}});
+    const di=DAYS.indexOf(date),pk=MEALS.filter(x=>st.meals&&st.meals.picked&&st.meals.picked['m'+x.n]),ml=pk.length?pk:MEALS;
+    fl.push({id:date+'-flang',start:'00:00',end:'00:00',cat:'LANG',flex:true,title:'Language 25 min: '+LANGS[dow(date)]},
+      {id:date+'-fwalk',start:'00:00',end:'00:00',cat:'HABIT',flex:true,title:'Walk 30+ min, explore Paris (training paused)'},
+      {id:date+'-fmeal',start:'00:00',end:'00:00',cat:'MEAL',flex:true,title:'If you cook today: '+ml[di%ml.length].n});
+    if(ov.minimum)fl=fl.filter(b=>['LANG','HABIT','MEAL','TRAVEL'].includes(b.cat));
+    if(ov.dropSkill)fl=fl.filter(b=>b.cat!=='A'&&b.cat!=='B');
+    const timed=[...school.map(e=>({...e,id:e.uid})),{id:date+'-reset',start:'22:00',end:'22:10',cat:'RESET',title:'10-min reset: desk, bag for tomorrow'},{id:date+'-read',start:'22:15',end:'23:00',cat:'READ',title:'Screens off · read 45 min'}].sort((a,b)=>toMin(a.start)-toMin(b.start));
+    return [...timed.filter(b=>b.school),...fl,...timed.filter(b=>!b.school)];
+  }
   let per=(P[date]||[]).map((x,i)=>{const [t,cat,title]=x.split('|');const [s,e]=t.split('-');return {id:date+'-p'+i,start:s,end:e,cat,title}});
   const all=()=>[...school,...per];
   const run=per.find(b=>b.cat==='RUN');
@@ -243,7 +272,7 @@ function buildDay(date,st){
   {const busy=[...school,...per,wake];const free=(a,b)=>!busy.some(x=>overlaps(x,{start:a,end:b}));
    const pick=(arr,kind)=>{const p=arr.filter(x=>st.meals&&st.meals.picked&&st.meals.picked[kind+x.n]);return p.length?p:arr};
    const di=DAYS.indexOf(date),bl=pick(BREAKFASTS,'b'),ml=pick(MEALS,'m');
-   const place=(id,cands,title)=>{const c=cands.find(([a,b])=>free(a,b))||cands[0];const blk={id:date+id,start:c[0],end:c[1],cat:'MEAL',title};busy.push(blk);per.push(blk)};
+   const place=(id,cands,title)=>{const c=cands.find(([a,b])=>free(a,b))||cands[0];const onTrain=busy.some(x=>x.cat==='TRAVEL'&&overlaps(x,{start:c[0],end:c[1]}));const blk={id:date+id,start:c[0],end:c[1],cat:'MEAL',title:onTrain?title.split(':')[0].split(',')[0]+' on the train: pack it before you leave':title,onTrain};busy.push(blk);per.push(blk)};
    const bfStart=wake.start==='06:45'?[['07:40','07:55'],['07:45','08:00']]:[['07:45','08:00'],['07:40','07:55']];
    place('-bf',bfStart,'Breakfast: '+bl[di%bl.length].n);
    place('-lunch',[['13:00','13:45'],['12:15','13:00'],['12:30','13:15'],['13:15','14:00'],['12:00','12:45'],['13:30','14:15']],'Lunch, cook + eat: '+ml[(di*2)%ml.length].n);
@@ -337,7 +366,7 @@ const fold=l=>{let o='';while(l.length>74){o+=l.slice(0,74)+'\r\n ';l=l.slice(74
 function buildIcs(days,st){
   const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Master planning tracker//EN','CALSCALE:GREGORIAN','BEGIN:VTIMEZONE','TZID:Europe/Paris','BEGIN:DAYLIGHT','TZOFFSETFROM:+0100','TZOFFSETTO:+0200','TZNAME:CEST','DTSTART:19700329T020000','RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU','END:DAYLIGHT','BEGIN:STANDARD','TZOFFSETFROM:+0200','TZOFFSETTO:+0100','TZNAME:CET','DTSTART:19701025T030000','RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU','END:STANDARD','END:VTIMEZONE'];
   const now=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
-  days.forEach(d=>buildDay(d,st).forEach(b=>{if(b.optional)return;const ex=EXAMS.find(x=>b.cat==='EVAL'&&x.d===d&&b.start>=x.s&&b.start<x.e);
+  days.forEach(d=>buildDay(d,st).forEach(b=>{if(b.optional||b.flex)return;const ex=EXAMS.find(x=>b.cat==='EVAL'&&x.d===d&&b.start>=x.s&&b.start<x.e);
     L.push('BEGIN:VEVENT','UID:'+esc(b.id)+'-'+d+'@masterplan','DTSTAMP:'+now,'DTSTART;TZID=Europe/Paris:'+stamp(d,b.start),'DTEND;TZID=Europe/Paris:'+stamp(d,b.end),fold('SUMMARY:'+esc('['+((CAT[b.cat]||{}).l||b.cat)+'] '+b.title)),fold('DESCRIPTION:'+esc(ex?'Allowed: '+ex.allowed:'Master planning · '+fmtDay(d))),'END:VEVENT')}));
   L.push('END:VCALENDAR');return L.join('\r\n');
 }
@@ -463,8 +492,8 @@ function App(){
   const phase=phaseOf(sel),week=weekOf(sel);
   const nowMin=now.getHours()*60+now.getMinutes();
   const todayBlocks=useMemo(()=>buildDay(today,st),[today,st.ov,st.schoolOv]);
-  const cur=inRange?todayBlocks.find(b=>!b.optional&&toMin(b.start)<=nowMin&&nowMin<toMin(b.end)):null;
-  const next=todayBlocks.find(b=>!b.optional&&(inRange?toMin(b.start)>nowMin:true)&&b!==cur)||null;
+  const cur=inRange?todayBlocks.find(b=>!b.optional&&!b.flex&&toMin(b.start)<=nowMin&&nowMin<toMin(b.end)):null;
+  const next=todayBlocks.find(b=>!b.optional&&!b.flex&&(inRange?toMin(b.start)>nowMin:true)&&b!==cur)||null;
   const wakeB=todayBlocks.find(b=>b.id===today+'-wake');
   const phoneFree=!!(cur&&(cur.cat==='A'||cur.cat==='B'))||(inRange&&wakeB&&nowMin>=toMin(wakeB.start)&&nowMin<toMin(wakeB.start)+30);
 
@@ -510,6 +539,7 @@ function App(){
         <div className="p-5 sm:p-7 grid gap-4">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="rounded-full px-3 py-1 font-semibold text-[#0a0c10]" style=${{background:phaseOf(today).color}}>${phaseOf(today).name}</span>
+            ${inTrip(today)&&html`<span className="rounded-full px-3 py-1 bg-blue-500/20 text-blue-200 font-semibold">Paris trip · Dec 19 – Jan 2</span>`}
             <span className="rounded-full px-3 py-1 bg-white/10 font-semibold">Week ${weekOf(today)} · ${WEEKS[weekOf(today)-1]}</span>
             <span className="text-slate-300">${fmtDay(realToday)} · ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}</span>
             ${!inRange&&html`<span className="text-amber-300 text-xs">Outside the plan dates: showing ${fmtDay(today)}</span>`}
@@ -517,7 +547,7 @@ function App(){
           <div>
             <div className="text-xs font-semibold text-slate-400">Right now</div>
             <${AnimatePresence} mode="wait"><${motion.div} key=${cur?cur.id:'none'} initial=${{opacity:0,x:-10}} animate=${{opacity:1,x:0}} exit=${{opacity:0}} className="font-d text-[clamp(26px,4.5vw,44px)] font-bold leading-[1.05] mt-1">
-              ${cur?cur.title:inRange?'Free time — next block below':'Plan not running today'}</${motion.div}></${AnimatePresence}>
+              ${cur?cur.title:FLEX[today]?'Paris day: pick a task from today\'s checklist':inRange?'Free time — next block below':'Plan not running today'}</${motion.div}></${AnimatePresence}>
             ${cur&&html`<div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-300"><${Badge} k=${cur.cat}/> ${cur.start}–${cur.end} · ${toMin(cur.end)-nowMin} min left</div>`}
           </div>
           ${next&&html`<div className="rounded-2xl bg-white/5 p-3 flex items-center gap-3">
@@ -609,7 +639,7 @@ function TodaySection({st,set,sel,setView,today,nowMin,toggle,doneKey}){
   return html`<${Section} id="today" title="Today & week timeline" icon="CalendarDays" st=${st} set=${set}>
     <div className="flex flex-wrap items-center gap-2 mb-4">
       <button className=${btn} aria-label="Previous day" onClick=${()=>setView(sel>START?addD(sel,-1):sel)}><${Ic} n="ChevronLeft"/></button>
-      <div className="flex-1 min-w-[160px]"><div className="font-d text-xl font-bold">${fmtDay(sel)}${sel===today?' · today':''}</div><div className="text-xs text-slate-400">${phaseOf(sel).name} · Week ${wk} · ${dn}/${real.length} done</div></div>
+      <div className="flex-1 min-w-[160px]"><div className="font-d text-xl font-bold">${fmtDay(sel)}${sel===today?' · today':''}</div><div className="text-xs text-slate-400">${phaseOf(sel).name} · Week ${wk} · ${dn}/${real.length} done</div>${FLEX[sel]&&html`<div className="text-xs text-blue-300 mt-0.5">Paris trip: no fixed hours, tick tasks whenever you have time</div>`}</div>
       ${sel!==today&&html`<button className=${btn} onClick=${()=>setView(null)}>Today</button>`}
       <button className=${btn} aria-label="Next day" onClick=${()=>setView(sel<END?addD(sel,1):sel)}><${Ic} n="ChevronRight"/></button>
     </div>
@@ -620,12 +650,12 @@ function TodaySection({st,set,sel,setView,today,nowMin,toggle,doneKey}){
     <div className="scroll mb-4"><div className="flex gap-1.5 min-w-max">${Array.from({length:7},(_,i)=>i+1).map(w=>html`<button key=${w} onClick=${()=>setView(addD(START,(w-1)*7))} className=${'rounded-full px-3 min-h-[36px] text-xs font-semibold ring-1 '+(w===wk?'bg-white text-[#0a0c10] ring-white':'ring-white/15 text-slate-300')}>W${w}</button>`)}</div></div>
 
     <div className="grid lg:grid-cols-[1fr_300px] gap-5">
-      <ul className="grid gap-2">${blocks.map(b=>{const k=doneKey(sel,b),on=!!st.done[k];const live=nowMin>=toMin(b.start)&&nowMin<toMin(b.end);
+      <ul className="grid gap-2">${blocks.map(b=>{const k=doneKey(sel,b),on=!!st.done[k];const live=!b.flex&&nowMin>=toMin(b.start)&&nowMin<toMin(b.end);
         return html`<${motion.li} layout key=${b.id} className=${'flex items-start gap-3 rounded-xl p-3 ring-1 '+(live?'ring-[#b8f5d0] bg-[#b8f5d0]/[.07]':b.optional?'ring-white/5 opacity-60':'ring-white/10 bg-white/[.02]')}>
           ${b.optional?html`<span className="w-7 h-7 grid place-items-center text-slate-500"><${Ic} n="Info"/></span>`:html`<${Check} on=${on} label=${'Done: '+b.title} onClick=${()=>toggle('done',k)}/>`}
-          <div className="flex-1"><div className="flex flex-wrap items-center gap-2"><span className="tabular-nums text-sm text-slate-400">${b.start}–${b.end}</span><${Badge} k=${b.cat}/>${b.moved&&html`<span className="text-[11px] text-amber-300">updated from .ics</span>`}${live&&html`<span className="text-[11px] font-semibold text-[#b8f5d0]">now</span>`}</div>
+          <div className="flex-1"><div className="flex flex-wrap items-center gap-2"><span className="tabular-nums text-sm text-slate-400">${b.flex?'Anytime':b.start+'–'+b.end}</span><${Badge} k=${b.cat}/>${b.moved&&html`<span className="text-[11px] text-amber-300">updated from .ics</span>`}${live&&html`<span className="text-[11px] font-semibold text-[#b8f5d0]">now</span>`}</div>
             <div className=${'mt-0.5 '+(on?'line-through text-slate-500':'')}>${b.title}</div></div>
-          <a href=${gcal(b,sel)} target="_blank" rel="noopener" className="grid place-items-center w-10 h-10 rounded-lg hover:bg-white/10 text-slate-400" aria-label=${'Add to Google Calendar: '+b.title} title="Add to Google Calendar"><${Ic} n="CalendarPlus" s=${18}/></a>
+          ${!b.flex&&html`<a href=${gcal(b,sel)} target="_blank" rel="noopener" className="grid place-items-center w-10 h-10 rounded-lg hover:bg-white/10 text-slate-400" aria-label=${'Add to Google Calendar: '+b.title} title="Add to Google Calendar"><${Ic} n="CalendarPlus" s=${18}/></a>`}
         </${motion.li}>`})}</ul>
       <div className="grid gap-4 content-start">
         <div className=${card+' p-4'}><div className="font-semibold mb-2 flex items-center gap-2"><${Ic} n="Flame"/>Daily habits</div>
@@ -728,7 +758,7 @@ function LangSection({st,set,today}){
       <div className="rounded-2xl p-5 bg-teal-500/10 ring-1 ring-teal-400/30">
         <div className="text-xs text-teal-200">Today · ${fmtDay(today)}</div>
         <div className="font-d text-3xl font-bold mt-1">${l}</div>
-        <div className="text-sm text-slate-300 mt-1">${crunch(today)?'Exam week: 10 min of flashcards only.':longLang(today)?'Break day: 60 min, 20 min per language.':'25-min block at 21:30 + audio on the lunch walk.'}</div>
+        <div className="text-sm text-slate-300 mt-1">${crunch(today)?'Exam week: 10 min of flashcards only.':FLEX[today]?'Paris trip: do your 25-min block whenever you can.':longLang(today)?'Break day: 60 min, 20 min per language.':'25-min block at 21:30 + audio on the lunch walk.'}</div>
         <div className="grid gap-1 mt-3 text-sm">${RECIPES.lang.steps.map(s=>html`<div key=${s[0]} className="flex gap-2"><span className="w-10 text-teal-200 tabular-nums">${s[1]}m</span>${s[0]}</div>`)}</div>
         <div className="flex flex-wrap gap-2 mt-4"><button className=${btnP} onClick=${()=>set(s=>({...s,timer:{k:'lang',at:Date.now(),acc:0,run:true}}))}><${Ic} n="Play"/>Start 25-min timer</button>
           <label className="flex items-center gap-2 text-sm"><${Check} on=${ankiDone} label="Anki done today" onClick=${()=>set(s=>({...s,anki:{...s.anki,[today]:!ankiDone}}))}/>Anki done today · ${ankiDays} days</label></div>
