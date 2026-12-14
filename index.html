@@ -256,13 +256,13 @@ function buildDay(date,st){
       {id:date+'-fmeal',start:'00:00',end:'00:00',cat:'MEAL',flex:true,title:'If you cook today: '+ml[di%ml.length].n});
     if(ov.minimum)fl=fl.filter(b=>['LANG','HABIT','MEAL','TRAVEL'].includes(b.cat));
     if(ov.dropSkill)fl=fl.filter(b=>b.cat!=='A'&&b.cat!=='B');
-    const timed=[...school.map(e=>({...e,id:e.uid})),{id:date+'-reset',start:'22:00',end:'22:10',cat:'RESET',title:'10-min reset: desk, bag for tomorrow'},{id:date+'-read',start:'22:15',end:'23:00',cat:'READ',title:'Screens off · read 45 min'}].sort((a,b)=>toMin(a.start)-toMin(b.start));
+    const timed=[...school.map(e=>({...e,id:e.uid})),{id:date+'-reset',start:'22:45',end:'22:55',cat:'RESET',title:'10-min reset: desk, bag for tomorrow'},{id:date+'-read',start:'23:00',end:'23:45',cat:'READ',title:'Screens off · read 45 min · lights out 23:45 (7 h sleep)'}].sort((a,b)=>toMin(a.start)-toMin(b.start));
     return [...timed.filter(b=>b.school),...fl,...timed.filter(b=>!b.school)];
   }
   let per=(P[date]||[]).map((x,i)=>{const [t,cat,title]=x.split('|');const [s,e]=t.split('-');return {id:date+'-p'+i,start:s,end:e,cat,title}});
   const all=()=>[...school,...per];
   const run=per.find(b=>b.cat==='RUN');
-  const wake=run&&run.start==='07:00'?{id:date+'-wake',start:'06:45',end:'07:00',cat:'HABIT',title:'Wake: 500 ml water · no phone for 30 min'}:{id:date+'-wake',start:'07:30',end:'07:45',cat:'HABIT',title:'Wake: 500 ml water · no phone for 30 min'};
+  const runAM=!!(run&&run.start==='07:00');const wake={id:date+'-wake',start:'06:45',end:'07:00',cat:'HABIT',title:'Wake 06:45: 500 ml water · no phone for 30 min'};
   let lang;
   if(crunch(date))lang={start:'21:45',end:'21:55',title:'Flashcards 10 min (all three languages)'};
   else if(longLang(date)){const c={start:'11:00',end:'12:00'};lang=all().some(b=>overlaps(b,c))?{start:'21:30',end:'21:55',title:'Language block: '+LANGS[dow(date)]}:{...c,title:'Languages 60 min: 20 Spanish · 20 German · 20 Mandarin'}}
@@ -273,11 +273,11 @@ function buildDay(date,st){
    const pick=(arr,kind)=>{const p=arr.filter(x=>st.meals&&st.meals.picked&&st.meals.picked[kind+x.n]);return p.length?p:arr};
    const di=DAYS.indexOf(date),bl=pick(BREAKFASTS,'b'),ml=pick(MEALS,'m');
    const place=(id,cands,title)=>{const c=cands.find(([a,b])=>free(a,b))||cands[0];const onTrain=busy.some(x=>x.cat==='TRAVEL'&&overlaps(x,{start:c[0],end:c[1]}));const blk={id:date+id,start:c[0],end:c[1],cat:'MEAL',title:onTrain?title.split(':')[0].split(',')[0]+' on the train: pack it before you leave':title,onTrain};busy.push(blk);per.push(blk)};
-   const bfStart=wake.start==='06:45'?[['07:40','07:55'],['07:45','08:00']]:[['07:45','08:00'],['07:40','07:55']];
+   const bfStart=runAM?[['07:40','07:55'],['07:45','08:00']]:[['07:00','07:15'],['07:15','07:30']];
    place('-bf',bfStart,'Breakfast: '+bl[di%bl.length].n);
    place('-lunch',[['13:00','13:45'],['12:15','13:00'],['12:30','13:15'],['13:15','14:00'],['12:00','12:45'],['13:30','14:15']],'Lunch, cook + eat: '+ml[(di*2)%ml.length].n);
    place('-dinner',[['19:00','19:45'],['18:45','19:30'],['18:30','19:15'],['19:15','20:00'],['18:00','18:45'],['20:30','21:15']],'Dinner, cook + eat: '+ml[(di*2+1)%ml.length].n);}
-  per.push(wake,{id:date+'-reset',start:'22:00',end:'22:10',cat:'RESET',title:'10-min reset: desk, food + gym bag, running clothes'},{id:date+'-read',start:'22:15',end:'23:00',cat:'READ',title:'Screens off · read 45 min'});
+  per.push(wake,{id:date+'-reset',start:'22:45',end:'22:55',cat:'RESET',title:'10-min reset: desk, food + gym bag, running clothes'},{id:date+'-read',start:'23:00',end:'23:45',cat:'READ',title:'Screens off · read 45 min · lights out 23:45 (7 h sleep)'});
   /* buffer-rule toggles */
   if(ov.gym)per=per.map(b=>b.cat==='CLIMB'?{...b,title:'Gym upper body + grip (wall closed)',swapped:true}:b);
   if(ov.dropSkill)per=per.filter(b=>b.cat!=='A'&&b.cat!=='B');
@@ -333,7 +333,7 @@ const STAPLES=['Rice','Pasta','Couscous','Oats','Red lentils','Green lentils','C
 const RULES=[
  'Every Sunday at 11:30, re-export the school calendar and compare it with next week (use the .ics check below).',
  'Each school day keeps one unassigned 30-min gap (usually 13:15–13:45) for overruns.',
- 'A class moved into the evening replaces that night\'s skill block, never the 22:00–23:00 routine.',
+ 'A class moved into the evening replaces that night\'s skill block, never the 22:45–23:45 routine.',
  'A missed lift is skipped, not stacked. Never move upper-body work to Monday, the day before climbing.',
  'No APS sessions appear after Dec 17: if the campus wall is closed on a January Tuesday, do gym upper/grip 18:00–19:00.',
  'Two TAPEs at the same time: do the one whose exam comes first at its slot, the other the same day.',
@@ -343,7 +343,7 @@ const RULES=[
 
 const JOBWEEKS=[[2,'Master CV updated, 30-company target list'],[6,'Master cover letter, 6 applications, 5 alumni messages'],[6,'6 applications, 5 messages'],[6,'6 applications, follow up week-2 batch'],[5,'5 applications (jury week)'],[5.75,'6 applications, follow-ups'],[10.5,'10 applications, portfolio game link on CV']];
 
-const HABITS=[['water1','500 ml water on waking'],['nophone','No phone for 30 min after waking'],['water','2.5–3 L water through the day'],['phonefree','Phone out of the room during skill blocks'],['reset','10-min reset at 22:00'],['screens','Screens off at 22:15'],['read','Read 45 min']];
+const HABITS=[['water1','500 ml water on waking'],['nophone','No phone for 30 min after waking'],['water','2.5–3 L water through the day'],['phonefree','Phone out of the room during skill blocks'],['reset','10-min reset at 22:45'],['screens','Screens off at 23:00, lights out 23:45'],['read','Read 45 min']];
 
 /* ---------- timer recipes ---------- */
 const RECIPES={

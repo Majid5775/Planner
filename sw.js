@@ -1,4 +1,4 @@
-const V='planner-v5';
+const V='planner-v6';
 const SHELL=['./','index.html','app.css','config.js','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png',
  'vendor/react.production.min.js','vendor/react-dom.production.min.js','vendor/framer-motion.js','vendor/lucide-react.min.js','vendor/htm.umd.js','vendor/supabase.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
