@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Master planning tracker</title>
+<meta name="theme-color" content="#0a0c10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Planner">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom);background:#0a0c10;color:#e7e9ee;font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit}
+input,select{font-size:16px}
+:focus-visible{outline:2px solid #b8f5d0;outline-offset:2px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+header{padding-top:env(safe-area-inset-top)}
+.toast{bottom:calc(16px + env(safe-area-inset-bottom))}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="root">
+  <div style="max-width:1240px;margin:0 auto;padding:24px 16px">
+    <p style="font:700 32px/1.1 'Space Grotesk',sans-serif;margin:0">Master planning tracker</p>
+    <p style="color:#9aa3b2">Dec 14, 2026 – Jan 31, 2027 · loading your plan…</p>
+  </div>
+</div>
+
+<script src="vendor/react.production.min.js"></script>
+<script src="vendor/react-dom.production.min.js"></script>
+<script src="vendor/framer-motion.js"></script>
+<script>window.react=window.React</script>
+<script src="vendor/lucide-react.min.js"></script>
+<script src="vendor/htm.umd.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+{
+const {useState,useEffect,useMemo,useRef,useCallback}=React;
+const html=htm.bind(React.createElement);
+const M=window.Motion||{};
+const motion=M.motion||new Proxy({},{get:(_,t)=>t});
+const AnimatePresence=M.AnimatePresence||(({children})=>children);
+const LI=window.LucideReact||{};
+const Ic=({n,s=16,c=''})=>{const C=LI[n]||LI.Circle;return C?html`<${C} size=${s} className=${c} aria-hidden="true"/>`:null};
+
+/* ---------- dates ---------- */
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseD=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const addD=(s,n)=>{const d=parseD(s);d.setDate(d.getDate()+n);return ymd(d)};
+const START='2026-12-14',END='2027-01-31';
+const DAYS=[];for(let s=START;s<=END;s=addD(s,1))DAYS.push(s);
+const toMin=t=>{const [h,m]=t.split(':').map(Number);return h*60+m};
+const fromMin=m=>`${pad(Math.floor(m/60))}:${pad(m%60)}`;
+const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fmtDay=s=>{const d=parseD(s);return `${WD[d.getDay()]} ${MO[d.getMonth()]} ${d.getDate()}`};
+const dow=s=>parseD(s).getDay();
+const weekOf=s=>Math.min(7,Math.floor((parseD(s)-parseD(START))/864e5/7)+1);
+
+const PHASES=[
+ {id:'c1',name:'Exam Crunch 1',from:'2026-12-14',to:'2026-12-18',skill:'30 min',job:'Paused',color:'#fb7185'},
+ {id:'wb',name:'Winter Break',from:'2026-12-19',to:'2027-01-03',skill:'2.5–3 h',job:'6 h/week',color:'#38bdf8'},
+ {id:'js',name:'January Sprint',from:'2027-01-04',to:'2027-01-24',skill:'1h30–1h45',job:'5–7 h/week',color:'#a78bfa'},
+ {id:'c2',name:'Exam Crunch 2',from:'2027-01-25',to:'2027-01-27',skill:'30 min',job:'Paused',color:'#fb7185'},
+ {id:'pe',name:'Post-Exam',from:'2027-01-28',to:'2027-01-31',skill:'2.5–3 h',job:'10.5 h',color:'#b8f5d0'}];
+const phaseOf=s=>PHASES.find(p=>s>=p.from&&s<=p.to);
+const WEEKS=['Exam Crunch 1 → Break','Winter Break','Winter Break','January Sprint','Jury prep','Jury + OptimDiscrete exam','Exam Crunch 2 → Post-Exam'];
+
+/* ---------- categories ---------- */
+const CAT={
+ CLASS:{l:'Class',c:'bg-sky-500/15 text-sky-300 ring-sky-400/30',i:'GraduationCap'},
+ EVAL:{l:'Exam',c:'bg-rose-500/20 text-rose-300 ring-rose-400/40',i:'ShieldAlert'},
+ TAPE:{l:'TAPE',c:'bg-indigo-500/15 text-indigo-300 ring-indigo-400/30',i:'BookMarked'},
+ REV:{l:'Revision',c:'bg-amber-500/15 text-amber-300 ring-amber-400/30',i:'BookOpen'},
+ A:{l:'Track A',c:'bg-violet-500/15 text-violet-300 ring-violet-400/30',i:'Code'},
+ B:{l:'Track B',c:'bg-fuchsia-500/15 text-fuchsia-300 ring-fuchsia-400/30',i:'Pencil'},
+ JOB:{l:'Job',c:'bg-emerald-500/15 text-emerald-300 ring-emerald-400/30',i:'Briefcase'},
+ BP:{l:'Business plan',c:'bg-cyan-500/15 text-cyan-300 ring-cyan-400/30',i:'Presentation'},
+ RUN:{l:'Run',c:'bg-orange-500/15 text-orange-300 ring-orange-400/30',i:'Footprints'},
+ LIFT:{l:'Lift',c:'bg-orange-500/15 text-orange-300 ring-orange-400/30',i:'Dumbbell'},
+ CLIMB:{l:'Climb',c:'bg-orange-500/15 text-orange-300 ring-orange-400/30',i:'Mountain'},
+ LANG:{l:'Language',c:'bg-teal-500/15 text-teal-300 ring-teal-400/30',i:'Languages'},
+ GROC:{l:'Groceries',c:'bg-lime-500/15 text-lime-300 ring-lime-400/30',i:'ShoppingCart'},
+ REVIEW:{l:'Review',c:'bg-yellow-500/15 text-yellow-300 ring-yellow-400/30',i:'ListChecks'},
+ HABIT:{l:'Habit',c:'bg-slate-500/20 text-slate-300 ring-slate-400/30',i:'Droplet'},
+ RESET:{l:'Reset',c:'bg-slate-500/20 text-slate-300 ring-slate-400/30',i:'RotateCcw'},
+ READ:{l:'Read',c:'bg-slate-500/20 text-slate-300 ring-slate-400/30',i:'Moon'}};
+const Badge=({k})=>{const c=CAT[k]||CAT.HABIT;return html`<span className=${'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 '+c.c}><${Ic} n=${c.i} s=${12}/>${c.l}</span>`};
+
+/* ---------- school events from the .ics (mandatory; APS sports excluded) ---------- */
+const S=[
+ ['3419930','2026-12-14','09:00','10:30','CLASS','Open Innovation TD — Finalise BP, 3-year financing plan'],
+ ['3419931','2026-12-14','10:45','12:15','CLASS','Open Innovation TD — Finalise BP, 3-year financing plan'],
+ ['3419932','2026-12-14','14:00','15:30','CLASS','Open Innovation TD — How is a startup financed?'],
+ ['3419933','2026-12-14','15:45','17:15','CLASS','Open Innovation TD — How is a startup financed?'],
+ ['3389263','2026-12-15','14:15','15:45','CLASS','Conception et ingénierie système — TP2 PEX final'],
+ ['3389657','2026-12-15','16:00','17:30','CLASS','Mécanique des milieux continus — TD5'],
+ ['3389977','2026-12-16','08:00','09:30','CLASS','Optimisation discrète — TD7'],
+ ['3389980','2026-12-16','09:45','11:15','CLASS','Optimisation discrète — TD8'],
+ ['3390399','2026-12-16','11:30','13:00','CLASS','Anglais'],
+ ['3389606','2026-12-16','14:15','15:45','CLASS','Mécanique des milieux continus — CM5'],
+ ['3389935','2026-12-17','08:00','09:30','EVAL','EVAL Optimisation linéaire et non-linéaire'],
+ ['3390076','2026-12-17','11:30','13:00','EVAL','EVAL Gestion et pilotage d\'entreprise (QCM)'],
+ ['3389269','2026-12-18','08:00','09:30','EVAL','EVAL Conception et ingénierie système'],
+ ['3389605','2026-12-18','14:15','15:00','EVAL','EVAL Enjeux des organisations'],
+ ['3389628','2027-01-02','14:15','15:45','TAPE','Mécanique des milieux continus — TAPE2'],
+ ['3419934','2027-01-04','09:00','10:30','CLASS','Open Innovation TD — Finance finalisation'],
+ ['3419935','2027-01-04','10:45','12:15','CLASS','Open Innovation TD — Finance finalisation'],
+ ['3419936','2027-01-04','14:00','15:30','CLASS','Open Innovation TD — Preparing BP elements'],
+ ['3419937','2027-01-04','15:45','17:15','CLASS','Open Innovation TD — Preparing BP elements'],
+ ['3388983','2027-01-05','09:45','11:15','CLASS','Amélioration continue — CM5'],
+ ['3388987','2027-01-05','11:30','13:00','CLASS','Amélioration continue — CM6'],
+ ['3388991','2027-01-05','14:15','15:45','CLASS','Amélioration continue — CM7'],
+ ['3388995','2027-01-05','16:00','17:30','CLASS','Amélioration continue — CM8'],
+ ['3389983','2027-01-06','09:45','11:15','CLASS','Optimisation discrète — TD9'],
+ ['3390401','2027-01-06','11:30','13:00','CLASS','Anglais'],
+ ['3389660','2027-01-06','14:15','15:45','CLASS','Mécanique des milieux continus — CM6'],
+ ['3389664','2027-01-07','08:00','09:30','CLASS','Mécanique des milieux continus — TD6'],
+ ['3390080','2027-01-07','09:45','11:15','CLASS','Gestion et pilotage — Qualité & risques 1'],
+ ['3389984','2027-01-09','09:45','11:15','TAPE','Optimisation discrète — TAPE3'],
+ ['3389639','2027-01-09','09:45','11:15','TAPE','Mécanique des milieux continus — TAPE3 (do at 16:00: clashes with OptimDiscrete)','16:00','17:15'],
+ ['3389987','2027-01-09','11:30','13:00','TAPE','Optimisation discrète — TAPE4'],
+ ['3390400','2027-01-09','14:15','15:45','TAPE','Anglais — TAPE4'],
+ ['3419938','2027-01-11','09:00','10:30','TAPE','Open Innovation — TAPE: BP + final defence prep'],
+ ['3419939','2027-01-11','10:45','12:15','TAPE','Open Innovation — TAPE: BP + final defence prep'],
+ ['3419940','2027-01-11','14:00','15:30','CLASS','Open Innovation TD — Company statutes, shareholder pact, T&Cs'],
+ ['3419941','2027-01-11','15:45','17:15','CLASS','Open Innovation TD — Company statutes, shareholder pact, T&Cs'],
+ ['3388999','2027-01-12','09:45','11:15','CLASS','Amélioration continue — PROJ1'],
+ ['3389003','2027-01-12','11:30','13:00','CLASS','Amélioration continue — PROJ2'],
+ ['3390402','2027-01-13','11:30','13:00','CLASS','Anglais'],
+ ['3389007','2027-01-14','08:00','09:30','CLASS','Amélioration continue — PROJ3'],
+ ['3389011','2027-01-14','09:45','11:15','CLASS','Amélioration continue — PROJ4'],
+ ['3389676','2027-01-15','09:45','11:15','CLASS','Mécanique des milieux continus — TD7'],
+ ['3390088','2027-01-15','14:15','15:45','CLASS','Gestion et pilotage — Qualité & risques 2'],
+ ['3389653','2027-01-16','08:00','09:30','TAPE','Mécanique des milieux continus — TAPE4'],
+ ['3389990','2027-01-16','11:30','13:00','TAPE','Optimisation discrète — TAPE5'],
+ ['3419942','2027-01-18','09:00','10:30','EVAL','Soutenance finale (jury) — Open Innovation'],
+ ['3419943','2027-01-18','10:45','12:15','EVAL','Soutenance finale (jury) — Open Innovation'],
+ ['3419944','2027-01-18','14:00','15:30','CLASS','IngeInnov pitch training'],
+ ['3419945','2027-01-18','15:45','17:15','CLASS','IngeInnov pitch training'],
+ ['3389015','2027-01-19','09:45','11:15','CLASS','Amélioration continue — PROJ5'],
+ ['3389019','2027-01-19','11:30','13:00','CLASS','Amélioration continue — PROJ6'],
+ ['3429335','2027-01-19','16:00','17:00','CLASS','Mobility meeting (only if cleared for outbound mobility)',null,null,true],
+ ['3389993','2027-01-20','09:45','11:15','EVAL','EVAL Introduction à l\'optimisation discrète'],
+ ['3390403','2027-01-20','11:30','13:00','CLASS','Anglais'],
+ ['3389688','2027-01-20','16:00','17:30','CLASS','Mécanique des milieux continus — TD8'],
+ ['3389694','2027-01-21','09:45','11:15','CLASS','Mécanique des milieux continus — TD9'],
+ ['3426168','2027-01-21','11:30','12:30','CLASS','IFIE-PRO presentation (3rd-year work-study)'],
+ ['3390103','2027-01-22','11:30','13:00','CLASS','Gestion et pilotage — Qualité & risques 3'],
+ ['3428068','2027-01-25','11:30','13:00','CLASS','Open Innovation — Graduation criteria + competition registration'],
+ ['3389022','2027-01-26','09:45','11:15','EVAL','EVAL Amélioration continue — simulation'],
+ ['3389026','2027-01-26','11:30','13:00','EVAL','EVAL Amélioration continue — QCM + written exercise'],
+ ['3389697','2027-01-27','15:00','16:30','EVAL','EVAL Mécanique des milieux continus'],
+ ['3433118','2026-12-17','18:00','20:00','CLASS','Paris–Dhaka talk (optional, not planned)',null,null,true]
+].map(([u,d,s,e,c,t,ps,pe,opt])=>({uid:'ApEdtElv_'+u,date:d,start:ps||s,end:pe||e,icsStart:s,icsEnd:e,cat:c,title:t,optional:!!opt,school:true}));
+
+/* ---------- personal plan (from the week-by-week tables) ---------- */
+const P={
+'2026-12-14':['17:30-18:30|LIFT|Lift: lower body + core','19:15-21:15|REV|REV Optimisation: simplex, duality, KKT','21:15-21:45|A|Track A: 30 min coding (exam week)'],
+'2026-12-15':['08:00-12:30|REV|REV Optim (TD + PROJ) then Pilot','18:00-19:00|CLIMB|Climbing, campus wall (1 h)','19:45-21:15|REV|REV Pilot: QCM drill','21:15-21:45|B|Track B: 30 min drawing (exam week)'],
+'2026-12-16':['16:00-16:40|RUN|Run (moved: 08:00 class)','17:00-18:45|REV|Optim full timed mock','19:45-21:15|REV|Pilot review + print Optim paper notes','21:15-21:45|A|Track A: 30 min (exam week)'],
+'2026-12-17':['09:45-11:15|REV|Pilot last pass','14:00-17:00|REV|ConcepIngeSys review + build recto/verso sheet','17:30-18:30|LIFT|Lift: upper push/pull','19:45-21:15|REV|Enjeux: write the handwritten R/V page','21:15-21:45|B|Track B: 30 min (exam week)'],
+'2026-12-18':['10:00-13:00|REV|Enjeux final review','15:30-16:10|RUN|Run (moved: 08:00 exam)','21:00-21:30|A|Track A: 30 min, then evening off'],
+'2026-12-19':['09:00-10:00|A|Game Dev: start Pong WebGL build (5th weekly slot)','10:00-11:00|GROC|Grocery run','14:00-16:30|B|Track B: drawing + 3D (2.5 h)','17:30-18:30|LIFT|Lift: full body / shoulders / posterior chain'],
+'2026-12-20':['09:00-11:00|JOB|JOB: master CV + 30-company target list','11:30-13:00|REVIEW|Weekly review + school calendar check','13:00-15:15|A|Track A: finish Pong WebGL build + upload to itch.io, then coding'],
+'2026-12-21':['07:00-07:40|RUN|Run','09:00-10:30|BP|BP: revenue + cost hypotheses','14:00-17:00|A|Track A (3 h)','17:30-18:30|LIFT|Lift: lower body + core'],
+'2026-12-22':['09:00-10:30|REV|REV OptimDiscrete TD1–TD4','14:00-17:00|B|Track B (3 h)','18:00-19:00|CLIMB|Gym upper body + grip (replaces climbing)'],
+'2026-12-23':['07:00-07:40|RUN|Run','09:00-10:30|BP|BP: 3-year P&L + break-even','14:00-16:00|JOB|JOB block','16:00-19:00|A|Track A (3 h)'],
+'2026-12-24':['09:00-10:30|REV|REV MecaCont CM1–CM5','14:00-17:00|B|Track B (3 h)','17:30-18:30|LIFT|Lift: upper push/pull'],
+'2026-12-25':['07:00-07:40|RUN|Run','10:00-12:30|A|Track A (2.5 h) — public holiday','14:00-16:00|JOB|JOB block'],
+'2026-12-26':['09:00-10:00|A|Game Dev: Unity 60 min (5th weekly slot)','10:00-11:00|GROC|Grocery run','14:00-16:30|B|Track B (2.5 h)','17:30-18:30|LIFT|Lift: full body'],
+'2026-12-27':['09:00-11:00|JOB|JOB block','11:30-13:00|REVIEW|Weekly review + school calendar check','13:00-15:15|A|Track A'],
+'2026-12-28':['07:00-07:40|RUN|Run','09:00-10:30|BP|BP: finalise hypotheses','14:00-17:00|A|Track A (3 h)','17:30-18:30|LIFT|Lift: lower body + core'],
+'2026-12-29':['09:00-10:30|REV|REV OptimDiscrete TD5–TD8','14:00-17:00|B|Track B (3 h)','18:00-19:00|CLIMB|Gym upper body + grip (replaces climbing)'],
+'2026-12-30':['07:00-07:40|RUN|Run','09:00-10:30|BP|BP: cash flow + financing plan','14:00-16:00|JOB|JOB block','16:00-19:00|A|Track A (3 h)'],
+'2026-12-31':['09:00-10:30|REV|REV AmeliorCont CM1–CM4','14:00-17:00|B|Track B (3 h)','17:30-18:30|LIFT|Lift: upper push/pull'],
+'2027-01-01':['07:00-07:40|RUN|Run','10:00-12:30|A|Track A (2.5 h) — public holiday','14:00-16:00|JOB|JOB block'],
+'2027-01-02':['09:00-10:00|A|Game Dev: Unity 60 min (5th weekly slot)','10:00-11:00|GROC|Grocery run','11:00-13:30|B|Track B (2.5 h)','17:30-18:30|LIFT|Lift: full body'],
+'2027-01-03':['09:00-11:00|JOB|JOB block','11:30-13:00|BP|BP final check for Jan 4 TD','13:30-15:15|A|Track A'],
+'2027-01-04':['07:00-07:40|RUN|Run','17:30-18:30|LIFT|Lift: lower body + core','19:45-21:30|A|Track A: 45 coding + 60 game dev'],
+'2027-01-05':['18:00-19:00|CLIMB|Climbing (gym if wall closed)','19:45-21:30|B|Track B: 45 drawing + 60 3D'],
+'2027-01-06':['07:00-07:40|RUN|Run','08:00-09:30|REV|REV OptimDiscrete','16:00-18:00|JOB|JOB block','19:45-21:30|A|Track A'],
+'2027-01-07':['14:00-17:00|BP|BP write-up: market + strategy','17:30-18:30|LIFT|Lift: upper push/pull','19:45-21:30|B|Track B'],
+'2027-01-08':['07:00-07:40|RUN|Run','09:00-12:30|BP|BP + financial plan merged, jury deck outline','14:00-16:00|JOB|JOB block','16:00-17:00|REV|REV OptimDiscrete','17:00-18:00|GROC|Grocery run (Sat is full of TAPEs)','19:45-21:30|A|Track A'],
+'2027-01-09':['08:30-09:30|A|Game Dev: Unity 60 min (5th weekly slot)','17:30-18:30|LIFT|Lift: full body','19:45-21:15|B|Track B'],
+'2027-01-10':['09:00-11:00|JOB|JOB block','11:30-13:00|REV|REV MecaCont + weekly calendar check','13:30-15:15|A|Track A'],
+'2027-01-11':['07:00-07:40|RUN|Run','17:30-18:30|LIFT|Lift: lower body + core','19:45-21:30|A|Track A'],
+'2027-01-12':['14:00-17:00|BP|Defence deck v1','18:00-19:00|CLIMB|Climbing','19:45-21:30|B|Track B'],
+'2027-01-13':['07:00-07:40|RUN|Run','08:30-11:00|REV|REV OptimDiscrete','14:00-16:00|JOB|JOB block','19:45-21:30|A|Track A'],
+'2027-01-14':['14:00-17:00|BP|Two timed rehearsals + BP final','17:30-18:30|LIFT|Lift: upper push/pull','19:45-21:30|B|Track B'],
+'2027-01-15':['07:00-07:40|RUN|Run','11:30-13:00|BP|Deck polish','16:00-17:00|JOB|JOB block (1 h)','17:00-18:30|REV|REV OptimDiscrete','19:45-21:30|A|Track A'],
+'2027-01-16':['10:45-11:30|A|Game Dev: Unity 45 min (5th weekly slot)','09:45-10:45|GROC|Grocery run','14:00-15:30|B|Track B','15:45-17:00|BP|Full defence run-through','17:30-18:30|LIFT|Lift: full body'],
+'2027-01-17':['09:00-11:00|JOB|JOB block','11:30-13:00|BP|Final defence rehearsal','13:30-14:30|A|Track A (1 h)'],
+'2027-01-18':['07:00-07:25|RUN|Easy run (25 min)','17:30-18:30|LIFT|Lift: lower body + core','19:45-20:45|A|Track A (1 h)'],
+'2027-01-19':['14:00-17:00|REV|OptimDiscrete full mock + build A4 sheet','18:00-19:00|CLIMB|Climbing','19:45-20:30|B|Track B (45 min)'],
+'2027-01-20':['07:00-07:40|RUN|Run','14:00-15:45|JOB|JOB block','19:45-21:30|A|Track A'],
+'2027-01-21':['14:00-17:00|REV|REV AmeliorCont CM1–CM8','17:30-18:30|LIFT|Lift: upper push/pull','19:45-21:30|B|Track B'],
+'2027-01-22':['07:00-07:40|RUN|Run','08:30-11:00|REV|REV MecaCont','14:00-16:00|JOB|JOB block','16:00-17:30|REV|REV MecaCont','19:45-21:30|A|Track A'],
+'2027-01-23':['09:00-10:00|A|Game Dev: Unity 60 min (5th weekly slot)','10:00-11:00|GROC|Grocery run','11:00-13:00|REV|AmeliorCont simulation practice','14:00-15:30|B|Track B','15:45-17:15|REV|REV MecaCont','17:30-18:30|LIFT|Lift: full body'],
+'2027-01-24':['09:00-11:00|JOB|JOB block','11:30-13:00|REV|REV MecaCont + calendar check','13:30-15:15|A|Track A'],
+'2027-01-25':['07:00-07:40|RUN|Run','08:00-11:15|REV|REV AmeliorCont','14:00-17:00|REV|AmeliorCont full mock (simulation + QCM)','17:30-18:30|LIFT|Lift: lower body, light','21:15-21:45|A|Track A: 30 min (exam week)'],
+'2027-01-26':['14:30-17:30|REV|REV MecaCont','18:00-19:00|CLIMB|Easy climbing, technique only','19:45-21:15|REV|REV MecaCont','21:15-21:45|B|Track B: 30 min (exam week)'],
+'2027-01-27':['07:00-07:40|RUN|Run','08:30-12:00|REV|MecaCont final pass','21:00-21:30|A|Track A: 30 min or off'],
+'2027-01-28':['09:00-12:00|JOB|JOB block (post-exam push)','14:00-17:00|B|Track B (3 h)','17:30-18:30|LIFT|Lift: upper push/pull'],
+'2027-01-29':['07:00-07:40|RUN|Run','09:00-12:30|JOB|JOB block (post-exam push)','14:00-17:00|A|Track A (3 h)'],
+'2027-01-30':['09:00-10:00|A|Game Dev: Unity 60 min (5th weekly slot)','10:00-11:00|GROC|Grocery run','11:00-12:30|JOB|JOB block','14:00-16:30|B|Track B (2.5 h)','17:30-18:30|LIFT|Lift: full body'],
+'2027-01-31':['09:00-11:30|JOB|JOB block','13:00-15:15|A|Track A','15:15-16:00|REVIEW|Month review + February plan']};
+
+const LANGS={1:'Spanish',4:'Spanish',2:'German',5:'German',3:'Mandarin',6:'Mandarin',0:'Review: weakest language'};
+const crunch=s=>{const p=phaseOf(s);return p&&(p.id==='c1'||p.id==='c2')};
+const longLang=s=>{const p=phaseOf(s);return p&&(p.id==='wb'||p.id==='pe')};
+const overlaps=(a,b)=>toMin(a.start)<toMin(b.end)&&toMin(b.start)<toMin(a.end);
+
+function buildDay(date,st){
+  const ov=(st.ov&&st.ov[date])||{};
+  let school=S.filter(e=>e.date===date&&!e.optional).map(e=>{const o=st.schoolOv[e.uid];return o?{...e,...o,moved:true}:e}).filter(e=>!e.removed&&e.date===date);
+  Object.values(st.schoolOv).forEach(o=>{if(o.added&&o.date===date)school.push({...o,cat:o.cat||'CLASS',school:true,moved:true})});
+  S.forEach(e=>{const o=st.schoolOv[e.uid];if(o&&!o.removed&&o.date===date&&e.date!==date)school.push({...e,...o,moved:true})});
+  const opt=S.filter(e=>e.date===date&&e.optional).map(e=>({...e}));
+  let per=(P[date]||[]).map((x,i)=>{const [t,cat,title]=x.split('|');const [s,e]=t.split('-');return {id:date+'-p'+i,start:s,end:e,cat,title}});
+  const all=()=>[...school,...per];
+  const run=per.find(b=>b.cat==='RUN');
+  const wake=run&&run.start==='07:00'?{id:date+'-wake',start:'06:45',end:'07:00',cat:'HABIT',title:'Wake: 500 ml water · no phone for 30 min'}:{id:date+'-wake',start:'07:30',end:'07:45',cat:'HABIT',title:'Wake: 500 ml water · no phone for 30 min'};
+  let lang;
+  if(crunch(date))lang={start:'21:45',end:'21:55',title:'Flashcards 10 min (all three languages)'};
+  else if(longLang(date)){const c={start:'11:00',end:'12:00'};lang=all().some(b=>overlaps(b,c))?{start:'21:30',end:'21:55',title:'Language block: '+LANGS[dow(date)]}:{...c,title:'Languages 60 min: 20 Spanish · 20 German · 20 Mandarin'}}
+  else lang={start:'21:30',end:'21:55',title:'Language block: '+LANGS[dow(date)]};
+  per.push({id:date+'-lang',cat:'LANG',...lang});
+  per.push(wake,{id:date+'-reset',start:'22:00',end:'22:10',cat:'RESET',title:'10-min reset: desk, food + gym bag, running clothes'},{id:date+'-read',start:'22:15',end:'23:00',cat:'READ',title:'Screens off · read 45 min'});
+  /* buffer-rule toggles */
+  if(ov.gym)per=per.map(b=>b.cat==='CLIMB'?{...b,title:'Gym upper body + grip (wall closed)',swapped:true}:b);
+  if(ov.dropSkill)per=per.filter(b=>b.cat!=='A'&&b.cat!=='B');
+  if(ov.minimum)per=per.filter(b=>!['REV','JOB','BP','RUN','LIFT','CLIMB','LANG','GROC'].includes(b.cat)).map(b=>(b.cat==='A'||b.cat==='B')?{...b,end:fromMin(toMin(b.start)+30),title:b.title.split(':')[0]+': 30 min only (minimum day)'}:b);
+  if(ov.moveRun){const r=per.find(b=>b.cat==='RUN');if(r){const others=all().filter(b=>b!==r);let m=13*60+30;while(m<19*60&&others.some(b=>overlaps(b,{start:fromMin(m),end:fromMin(m+40)})))m+=15;r.start=fromMin(m);r.end=fromMin(m+40);r.title='Run (moved by buffer rule 8)'}}
+  return [...school.map(e=>({...e,id:e.uid})),...per,...opt.map(e=>({...e,id:e.uid}))].sort((a,b)=>toMin(a.start)-toMin(b.start)||(a.school?-1:1));
+}
+
+/* ---------- exams ---------- */
+const EXAMS=[
+ {id:'optim',t:'Optimisation linéaire et non-linéaire',d:'2026-12-17',s:'08:00',e:'09:30',allowed:'Campus exam: paper documents, calculator and writing material. Only the Campus page may be open.',prep:['Print TD1–TD8 + PROJ1–PROJ4 solutions','Tab the binder by method (simplex, duality, KKT, gradient)','Full timed mock (Wed Dec 16, 17:00)','Laptop charged, calculator packed']},
+ {id:'pilot',t:'Gestion et pilotage d\'entreprise',d:'2026-12-17',s:'11:30',e:'13:00',allowed:'Campus QCM: all digital documents and course notes, calculator.',prep:['One folder per topic: marketing, compta, gestion financière','Index the folders so any topic opens in 10 s','QCM drill (Tue Dec 15 evening)','Redo Gestion financière TD 1B, 2B, 3B']},
+ {id:'cis',t:'Conception et ingénierie système',d:'2026-12-18',s:'08:00',e:'09:30',allowed:'3 parts, Campus + written. Calculator strongly recommended; one recto/verso sheet (handwritten or printed); paper, pencils. Everything else forbidden.',prep:['Redo TD1–TD8 (PEX1–PEX3)','Build the recto/verso sheet (Thu Dec 17, 14:00)','Calculator packed','Paper + pencils packed']},
+ {id:'enjeux',t:'Enjeux des organisations',d:'2026-12-18',s:'14:15',e:'15:00',allowed:'One handwritten page, recto/verso.',prep:['Review CM1–CM3 + TD1–TD12','Write the handwritten R/V page (Thu evening)','Final reread (Fri 10:00)']},
+ {id:'odisc',t:'Introduction à l\'optimisation discrète',d:'2027-01-20',s:'09:45',e:'11:15',allowed:'One A4 recto/verso sheet. Everything else forbidden.',prep:['Redo TD1–TD9','TAPE3, TAPE4, TAPE5 done','Full mock (Tue Jan 19)','Build the A4 R/V sheet']},
+ {id:'amelior',t:'Amélioration continue',d:'2027-01-26',s:'09:45',e:'13:00',allowed:'09:45 simulation (no rule listed) · 11:30 QCM + written exercise: everything forbidden.',prep:['Review CM1–CM8','PROJ1–PROJ6 notes summarised','Simulation practice (Sat Jan 23)','Full mock (Mon Jan 25)','Memorise key definitions (nothing allowed)']},
+ {id:'meca',t:'Mécanique des milieux continus',d:'2027-01-27',s:'15:00',e:'16:30',allowed:'No rule listed in the calendar: check Campus course page 154 by Jan 20.',prep:['Check allowed material on Campus page 154','Redo TD1–TD9','TAPE1–TAPE4 done','Timed mock with a past exam']}];
+
+/* ---------- skills ---------- */
+const SKILLS=[
+ {k:'code',n:'Coding (NeetCode, in C#)',i:'Code',res:[['NeetCode roadmap','https://neetcode.io/roadmap'],['NeetCode videos','https://www.youtube.com/@NeetCode'],['LeetCode','https://leetcode.com'],['C# docs','https://learn.microsoft.com/dotnet/csharp/']],m:['Arrays & Hashing: 3 easy problems','Arrays & Hashing + Two Pointers: 10 problems','Stack + Binary Search: 10 problems','Sliding Window: 5 problems','Trees: 5 problems','Graphs (BFS, Dijkstra): 4 problems','1-D Dynamic Programming: 5 problems']},
+ {k:'game',n:'Game Dev (Unity 6 · C#) — Rift Survivor',i:'Gamepad2',res:[['Junior Programmer pathway','https://learn.unity.com/pathway/junior-programmer?version=6'],['Unity Learn','https://learn.unity.com'],['itch.io','https://itch.io']],m:['Pong web build uploaded to itch.io (Sat Dec 19 – Sun Dec 20)','Junior Programmer Unit 1, first half','Junior Programmer Unit 1 done, Unit 2 started','Junior Programmer Unit 2 done (by Jan 10)','Rift Survivor: player movement + Fire spell','Rift Survivor: 2–3 enemy types, waves, health','Rift Survivor: Ice spell (slows), Fire on frozen = bonus damage, score UI · feature freeze Jan 31']},
+ {k:'draw',n:'Drawing (Drawabox + game sprites)',i:'Pencil',res:[['Drawabox','https://drawabox.com'],['250 Box Challenge','https://drawabox.com/lesson/RWRIQI46']],m:['Lesson 1: lines + ellipses','Lesson 1 complete; 50 boxes','Boxes 51–120','Boxes 121–170; gesture warm-ups','Boxes 171–220; Rift Survivor player + enemy sprite sketches','Boxes 221–250 done; Fire + Ice spell effect sketches','Lesson 2 start; itch.io page art for Rift Survivor']},
+ {k:'3d',n:'3D Modeling (Blender, for Aether & Iron)',i:'Box',res:[['Blender Guru donut tutorial','https://www.blenderguru.com/posts'],['Blender download','https://www.blender.org/download/']],m:['Install Blender; donut parts 1–2','Donut parts 3–8','Donut parts 9–14','Low-poly steampunk prop set: crate, barrel, lantern','UV unwrap + materials; export FBX into Unity','Low-poly character blockout','Simple rig + idle pose']}];
+
+/* ---------- languages ---------- */
+const LCOUNT=[
+ {k:'esLT',l:'Spanish · Language Transfer tracks',t:35,u:'tracks',href:'https://www.languagetransfer.org/courses'},
+ {k:'esDS',l:'Spanish · Dreaming Spanish Superbeginner',t:10,u:'hours',href:'https://www.dreaming.com/faq'},
+ {k:'deNW',l:'German · Nicos Weg A1 lessons',t:30,u:'lessons',href:'https://learngerman.dw.com'},
+ {k:'zhW',l:'Mandarin · HSK 1 words (HelloChinese + Anki)',t:100,u:'words',href:'https://apps.apple.com/FR/app/id1001507516'}];
+
+/* ---------- meals ---------- */
+const BREAKFASTS=[
+ {n:'Oats in milk + fromage blanc, banana, cinnamon',p:'Dairy',c:0.65,m:5},
+ {n:'3-egg omelette with frozen spinach + bread',p:'Eggs',c:0.9,m:8},
+ {n:'Skyr bowl with oats, honey, nuts',p:'Dairy',c:0.95,m:3},
+ {n:'Msemen or toast with eggs and harissa',p:'Eggs',c:0.8,m:10}];
+const MEALS=[
+ {n:'Chicken thigh, rice and frozen veg, paprika + garlic',p:'Chicken',c:1.6,m:25},
+ {n:'Beef and lentil bolognese with pasta',p:'Beef',c:1.5,m:25},
+ {n:'Chickpea and egg shakshuka with bread',p:'Legumes',c:1.4,m:20},
+ {n:'Red lentil dal with rice and a boiled egg',p:'Legumes',c:0.9,m:25},
+ {n:'Egg fried rice with frozen peas and onion',p:'Eggs',c:1.1,m:15},
+ {n:'Tuna pasta with tomato and onion',p:'Fish',c:1.5,m:15},
+ {n:'Chicken and chickpea curry with rice',p:'Chicken',c:1.8,m:25},
+ {n:'Kefta-style mince, tomato sauce, couscous',p:'Beef',c:1.7,m:20},
+ {n:'Bean chili with rice',p:'Legumes',c:1.3,m:20},
+ {n:'Couscous with chickpeas, veg and harissa',p:'Legumes',c:1.0,m:15}];
+const GROCERY=[['Halal chicken thighs, 1 kg',4.5],['Halal minced beef, 500 g (half frozen)',2.25],['Eggs ×12',3.0],['Canned chickpeas ×3',2.1],['Red + green lentils, 500 g',1.3],['Rice, 1 kg',1.5],['Pasta or couscous, 500 g',0.9],['Oats, 1 kg',1.2],['Fromage blanc or skyr, 1 kg',1.8],['Milk, 1 L',0.95],['Frozen mixed veg, 1 kg',1.6],['Frozen spinach, 1 kg',1.6],['Tomato passata ×2',1.4],['Canned tuna ×2',2.0],['Onions, 1 kg',1.2],['Bananas',1.3]];
+const STAPLES=['Rice','Pasta','Couscous','Oats','Red lentils','Green lentils','Canned chickpeas','Canned beans','Canned tuna','Passata','Eggs','Frozen veg','Frozen spinach','Onions','Harissa','Spices','Oil'];
+
+const RULES=[
+ 'Every Sunday at 11:30, re-export the school calendar and compare it with next week (use the .ics check below).',
+ 'Each school day keeps one unassigned 30-min gap (usually 13:15–13:45) for overruns.',
+ 'A class moved into the evening replaces that night\'s skill block, never the 22:00–23:00 routine.',
+ 'A missed lift is skipped, not stacked. Never move upper-body work to Monday, the day before climbing.',
+ 'No APS sessions appear after Dec 17: if the campus wall is closed on a January Tuesday, do gym upper/grip 18:00–19:00.',
+ 'Two TAPEs at the same time: do the one whose exam comes first at its slot, the other the same day.',
+ 'Sick or exhausted: minimum day = classes, 30 min skill, reading, 8 h sleep.',
+ 'An 08:00 exam or class moves that morning\'s run to the first free afternoon slot.',
+ 'Rift Survivor feature freeze: no new features after Jan 31. New ideas go on the next-game list (Skills section).'];
+
+const JOBWEEKS=[[2,'Master CV updated, 30-company target list'],[6,'Master cover letter, 6 applications, 5 alumni messages'],[6,'6 applications, 5 messages'],[6,'6 applications, follow up week-2 batch'],[5,'5 applications (jury week)'],[5.75,'6 applications, follow-ups'],[10.5,'10 applications, portfolio game link on CV']];
+
+const HABITS=[['water1','500 ml water on waking'],['nophone','No phone for 30 min after waking'],['water','2.5–3 L water through the day'],['phonefree','Phone out of the room during skill blocks'],['reset','10-min reset at 22:00'],['screens','Screens off at 22:15'],['read','Read 45 min']];
+
+/* ---------- timer recipes ---------- */
+const RECIPES={
+ code:{n:'Coding · 45 min',steps:[['Re-solve last problem from memory',5],['New problem: approach in 3 lines, then code it in C#',25],['Log pattern, trick, complexity',10],['Mark a redo in 3 days',5]]},
+ game:{n:'Unity · 60 min',steps:[['Pick one feature or tutorial step, write it as a task',10],['Build it yourself first: ask for hints, not full code',40],['Playtest, commit to Git, note the next task',10]]},
+ draw:{n:'Drawing · 45 min',steps:[['Warm-up: lines, ghosting, ellipses',10],['Current lesson or 5 boxes',25],['Free drawing: sprites for Rift Survivor',10]]},
+ model:{n:'Blender · 60 min',steps:[['Tutorial part or reference images',10],['Build the asset (low-poly)',45],['Apply transforms, export FBX, check in Unity',5]]},
+ lang:{n:'Language · 25 min',steps:[['Anki review',5],['Core course: one lesson or episode',15],['Speak out loud / record yourself',5]]},
+ job:{n:'JOB block · 2 h',steps:[['Source 5–10 internships into the tracker',20],['Tailor CV + cover letter for 2–3 roles',60],['Submit, log date, set follow-up +10 days',20],['Reach out to 2–3 alumni or recruiters',20]]},
+ crunch:{n:'Exam-week skill · 30 min',steps:[['One short skill session',30]]},
+ rev:{n:'Revision · 50/10',steps:[['Focused revision',50],['Break: stand, water',10]]},
+ reset:{n:'Reset · 10 min',steps:[['Clear desk, pack food + gym bag, lay out running clothes',10]]}};
+const recipeFor=b=>{if(!b)return 'rev';if(b.cat==='A')return /30 min/.test(b.title)?'crunch':/Game Dev|Unity|Pong/.test(b.title)?'game':'code';if(b.cat==='B')return /30 min/.test(b.title)?'crunch':'draw';return {LANG:'lang',JOB:'job',RESET:'reset',REV:'rev',TAPE:'rev',BP:'rev'}[b.cat]||'rev'};
+
+/* ---------- calendar helpers ---------- */
+const stamp=(d,t)=>d.replace(/-/g,'')+'T'+t.replace(':','')+'00';
+const gcal=(b,d,details)=>'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(b.title)+'&dates='+stamp(d,b.start)+'/'+stamp(d,b.end)+'&ctz=Europe/Paris&details='+encodeURIComponent(details||((CAT[b.cat]||{}).l||'')+' · Master planning');
+const esc=s=>String(s).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\n/g,'\\n');
+const fold=l=>{let o='';while(l.length>74){o+=l.slice(0,74)+'\r\n ';l=l.slice(74)}return o+l};
+function buildIcs(days,st){
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Master planning tracker//EN','CALSCALE:GREGORIAN','BEGIN:VTIMEZONE','TZID:Europe/Paris','BEGIN:DAYLIGHT','TZOFFSETFROM:+0100','TZOFFSETTO:+0200','TZNAME:CEST','DTSTART:19700329T020000','RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU','END:DAYLIGHT','BEGIN:STANDARD','TZOFFSETFROM:+0200','TZOFFSETTO:+0100','TZNAME:CET','DTSTART:19701025T030000','RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU','END:STANDARD','END:VTIMEZONE'];
+  const now=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  days.forEach(d=>buildDay(d,st).forEach(b=>{if(b.optional)return;const ex=EXAMS.find(x=>b.cat==='EVAL'&&x.d===d&&b.start>=x.s&&b.start<x.e);
+    L.push('BEGIN:VEVENT','UID:'+esc(b.id)+'-'+d+'@masterplan','DTSTAMP:'+now,'DTSTART;TZID=Europe/Paris:'+stamp(d,b.start),'DTEND;TZID=Europe/Paris:'+stamp(d,b.end),fold('SUMMARY:'+esc('['+((CAT[b.cat]||{}).l||b.cat)+'] '+b.title)),fold('DESCRIPTION:'+esc(ex?'Allowed: '+ex.allowed:'Master planning · '+fmtDay(d))),'END:VEVENT')}));
+  L.push('END:VCALENDAR');return L.join('\r\n');
+}
+function parseIcs(text){
+  const un=text.replace(/\r?\n[ \t]/g,'');const out=[];
+  un.split('BEGIN:VEVENT').slice(1).forEach(chunk=>{
+    const g=k=>{const m=chunk.match(new RegExp('^'+k+'[^:\\n]*:(.*)$','m'));return m?m[1].trim():''};
+    const uid=g('UID'),sum=g('SUMMARY'),ds=g('DTSTART'),de=g('DTEND'),desc=g('DESCRIPTION').replace(/\\n/g,'\n').replace(/\\,/g,',').replace(/\\;/g,';');
+    if(!ds||/S1-APS/.test(sum)||/INTENDEDSTATUS:FREE/.test(chunk))return;
+    const conv=v=>{const m=v.match(/(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/);if(!m)return null;let d=new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]);if(/Z$/.test(v))d=new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5]));return {date:ymd(d),time:pad(d.getHours())+':'+pad(d.getMinutes())}};
+    const a=conv(ds),b=conv(de||ds);if(!a)return;if(a.date<START||a.date>END)return;
+    const lines=desc.split('\n').map(s=>s.trim()).filter(Boolean);
+    const title=(sum.split(' ')[0]||'')+(lines[2]?' — '+lines[2]:'');
+    out.push({uid,date:a.date,start:a.time,end:b.time,title,ev:/EVAL|Evaluation/.test(desc+sum)});
+  });return out;
+}
+
+/* ---------- state ---------- */
+const KEY='masterplan-tracker-v1';
+const DEF={v:1,ideas:[],done:{},habits:{},ov:{},exams:{},apps:[],outreach:0,skills:{},lang:{esLT:0,esDS:0,deNW:0,zhW:0},anki:{},meals:{picked:{},grocery:{},staples:{}},timer:null,schoolOv:{},open:{today:true,exams:true,job:false,skills:false,lang:false,meals:false,cal:false,rules:false}};
+const load=()=>{try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);return {...DEF,...o,lang:{...DEF.lang,...o.lang},meals:{...DEF.meals,...o.meals},open:{...DEF.open,...o.open}}}}catch(e){}return DEF};
+const mergeState=o=>({...DEF,...o,lang:{...DEF.lang,...(o.lang||{})},meals:{...DEF.meals,...(o.meals||{})},open:{...DEF.open,...(o.open||{})}});
+const CFG=window.PLANNER_CONFIG||{};
+const SB_OK=!!(CFG.supabaseUrl&&/^https:\/\//.test(CFG.supabaseUrl)&&CFG.supabaseAnonKey&&window.supabase);
+const SB=SB_OK?window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'planner-auth'}}):null;
+
+/* ---------- small UI ---------- */
+const card='rounded-2xl bg-white/[0.04] ring-1 ring-white/10';
+const btn='inline-flex items-center justify-center gap-1.5 rounded-xl px-3 min-h-[44px] text-sm font-medium ring-1 ring-white/15 bg-white/5 hover:bg-white/10 active:scale-[.98] transition';
+const btnP='inline-flex items-center justify-center gap-1.5 rounded-xl px-4 min-h-[44px] text-sm font-semibold bg-[#b8f5d0] text-[#0a0c10] hover:brightness-95 active:scale-[.98] transition';
+
+function Ring({v,label,sub,color='#b8f5d0',size=84}){
+  const r=(size-10)/2,C=2*Math.PI*r,p=Math.max(0,Math.min(1,v||0));
+  return html`<div className="flex flex-col items-center gap-1 text-center">
+    <div className="relative" style=${{width:size,height:size}}>
+      <svg width=${size} height=${size} className="-rotate-90"><circle cx=${size/2} cy=${size/2} r=${r} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="8"/>
+      <${motion.circle} cx=${size/2} cy=${size/2} r=${r} fill="none" stroke=${color} strokeWidth="8" strokeLinecap="round" strokeDasharray=${C} initial=${{strokeDashoffset:C}} animate=${{strokeDashoffset:C*(1-p)}} transition=${{duration:1,ease:'easeOut'}}/></svg>
+      <div className="absolute inset-0 grid place-items-center font-d text-lg font-bold">${Math.round(p*100)}%</div>
+    </div>
+    <div className="text-xs font-semibold">${label}</div><div className="text-[11px] text-slate-400 -mt-1">${sub}</div></div>`;
+}
+function Bar({v,color='#b8f5d0'}){return html`<div className="h-2 rounded-full bg-white/10 overflow-hidden"><${motion.div} className="h-full rounded-full" style=${{background:color}} initial=${{width:0}} animate=${{width:Math.min(100,(v||0)*100)+'%'}} transition=${{duration:.8}}/></div>`}
+function Check({on,onClick,label}){return html`<button onClick=${onClick} aria-pressed=${!!on} aria-label=${label} className=${'grid place-items-center w-7 h-7 shrink-0 rounded-lg ring-1 transition '+(on?'bg-[#b8f5d0] ring-[#b8f5d0] text-[#0a0c10]':'ring-white/25 hover:ring-white/50')}>
+  <${AnimatePresence}>${on&&html`<${motion.span} initial=${{scale:0}} animate=${{scale:1}} exit=${{scale:0}}><${Ic} n="Check" s=${16}/></${motion.span}>`}</${AnimatePresence}></button>`}
+function Section({id,title,icon,st,set,children,right}){
+  const open=st.open[id];
+  return html`<section className=${card+' overflow-hidden'} id=${id}>
+    <div className="flex items-center gap-3 p-4">
+      <button onClick=${()=>set(s=>({...s,open:{...s.open,[id]:!open}}))} aria-expanded=${!!open} className="flex flex-1 items-center gap-3 text-left min-h-[44px]">
+        <span className="grid place-items-center w-9 h-9 rounded-xl bg-white/5"><${Ic} n=${icon} s=${18}/></span>
+        <h2 className="font-d text-xl font-bold flex-1">${title}</h2>
+        <${motion.span} animate=${{rotate:open?180:0}}><${Ic} n="ChevronDown" s=${20}/></${motion.span}></button>${right}</div>
+    <${AnimatePresence} initial=${false}>${open&&html`<${motion.div} key="b" initial=${{height:0,opacity:0}} animate=${{height:'auto',opacity:1}} exit=${{height:0,opacity:0}} transition=${{duration:.25}} className="overflow-hidden"><div className="px-4 pb-5">${children}</div></${motion.div}>`}</${AnimatePresence}></section>`;
+}
+function Toast({msg}){return html`<${AnimatePresence}>${msg&&html`<${motion.div} initial=${{y:40,opacity:0}} animate=${{y:0,opacity:1}} exit=${{y:40,opacity:0}} className="toast fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-xl bg-[#b8f5d0] text-[#0a0c10] px-4 py-3 text-sm font-semibold shadow-xl">${msg}</${motion.div}>`}</${AnimatePresence}>`}
+
+/* ---------- account ---------- */
+function Account({close,session,sync,pull,flash}){
+  const [email,setEmail]=useState(''),[pw,setPw]=useState(''),[mode,setMode]=useState('in'),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+  const go=async e=>{e.preventDefault();setBusy(true);setErr('');
+    const creds={email:email.trim(),password:pw};
+    const {data,error}=mode==='in'?await SB.auth.signInWithPassword(creds):await SB.auth.signUp(creds);
+    setBusy(false);
+    if(error){setErr(/Invalid login/i.test(error.message)?'Wrong email or password.':error.message);return}
+    if(mode==='up'&&!data.session){setErr('Account created, but Supabase is asking for email confirmation. Turn off "Confirm email" in Supabase (see README), then sign in.');setMode('in');return}
+    flash('Signed in · syncing');close()};
+  const inp='w-full rounded-xl bg-white/5 ring-1 ring-white/15 px-3 min-h-[48px]';
+  return html`<${motion.div} initial=${{opacity:0}} animate=${{opacity:1}} exit=${{opacity:0}} className="fixed inset-0 z-50 bg-black/70 grid place-items-center p-4" onClick=${close}>
+    <div className=${card+' bg-[#12161d] p-5 w-full max-w-md grid gap-3'} onClick=${e=>e.stopPropagation()}>
+      <div className="flex items-center gap-2"><${Ic} n="Cloud" s=${20}/><div className="font-d text-lg font-bold flex-1">Sync between devices</div><button className="w-10 h-10 grid place-items-center rounded-lg hover:bg-white/10" aria-label="Close" onClick=${close}><${Ic} n="X"/></button></div>
+      ${!SB?html`<p className="text-sm text-slate-300">Sync isn't set up yet: add your Supabase project address and public key to config.js (see the README). Until then everything is saved on this device.</p>`
+      :session?html`<p className="text-sm text-slate-300">Signed in as <b>${session.user.email}</b>. Your progress syncs automatically whenever this app is open and online.</p>
+        <div className="flex gap-2"><button className=${btnP} onClick=${()=>{pull();flash('Syncing…')}}><${Ic} n="RefreshCw"/>Sync now</button><button className=${btn} onClick=${async()=>{await SB.auth.signOut();close()}}>Sign out</button></div>`
+      :html`<form onSubmit=${go} className="grid gap-3">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-white/5 p-1">${[['in','Sign in'],['up','Create account']].map(([k,l])=>html`<button type="button" key=${k} onClick=${()=>{setMode(k);setErr('')}} className=${'rounded-lg min-h-[40px] text-sm font-semibold '+(mode===k?'bg-white text-[#0a0c10]':'text-slate-300')}>${l}</button>`)}</div>
+        <p className="text-sm text-slate-300">${mode==='up'?'Create your account once, on any device.':'Use the same email and password on your phone and computer.'}</p>
+        <input className=${inp} type="email" required autoComplete="email" placeholder="you@example.com" value=${email} onChange=${e=>setEmail(e.target.value)} aria-label="Email"/>
+        <input className=${inp} type="password" required minLength="6" autoComplete=${mode==='up'?'new-password':'current-password'} placeholder="Password (6+ characters)" value=${pw} onChange=${e=>setPw(e.target.value)} aria-label="Password"/>
+        <button className=${btnP} disabled=${busy}>${busy?'Please wait…':mode==='up'?'Create account':'Sign in'}</button></form>`}
+      ${err&&html`<p className="text-sm text-rose-300">${err}</p>`}
+    </div></${motion.div}>`;
+}
+
+/* ---------- App ---------- */
+function App(){
+  const [st,setRaw]=useState(load);
+  const set=useCallback(f=>setRaw(s=>{const n=typeof f==='function'?f(s):f;return n===s?s:{...n,at:Date.now()}}),[]);
+  const stRef=useRef(st);stRef.current=st;
+  const [sync,setSync]=useState(SB?'signed-out':'off');
+  const [session,setSession]=useState(null);
+  const [acct,setAcct]=useState(false);
+  const cloud=useRef({ready:false,pushed:0,t:null,busy:false});
+  const uid=session&&session.user&&session.user.id;
+  useEffect(()=>{if(!SB)return;SB.auth.getSession().then(({data})=>setSession(data.session));const {data:sub}=SB.auth.onAuthStateChange((_e,ses)=>setSession(ses));return ()=>sub.subscription.unsubscribe()},[]);
+  const push=useCallback(async()=>{if(!SB||!uid)return;const s=stRef.current;const at=s.at||Date.now();setSync('saving');
+    const {error}=await SB.from('plans').upsert({user_id:uid,data:{...s,at},updated_at:at});
+    if(error){setSync(navigator.onLine?'error':'offline')}else{cloud.current.pushed=at;setSync('synced')}},[uid]);
+  const pull=useCallback(async()=>{if(!SB||!uid||cloud.current.busy)return;cloud.current.busy=true;
+    try{const {data,error}=await SB.from('plans').select('data,updated_at').eq('user_id',uid).maybeSingle();
+      if(error){setSync(navigator.onLine?'error':'offline');return}
+      const loc=stRef.current;
+      if(data&&data.updated_at>(loc.at||0)){cloud.current.pushed=data.updated_at;setRaw({...mergeState(data.data),at:data.updated_at,open:loc.open});setSync('synced')}
+      else if(!data||(loc.at||0)>data.updated_at){cloud.current.ready=true;await push()}
+      else setSync('synced');
+      cloud.current.ready=true}finally{cloud.current.busy=false}},[uid,push]);
+  useEffect(()=>{if(!uid){cloud.current.ready=false;if(SB)setSync('signed-out');return}
+    pull();const vis=()=>{if(document.visibilityState==='visible')pull()};
+    document.addEventListener('visibilitychange',vis);window.addEventListener('online',pull);const iv=setInterval(()=>{if(document.visibilityState==='visible')pull()},30000);
+    return ()=>{document.removeEventListener('visibilitychange',vis);window.removeEventListener('online',pull);clearInterval(iv)}},[uid,pull]);
+  useEffect(()=>{const c=cloud.current;if(!uid||!c.ready||!st.at||st.at<=c.pushed)return;clearTimeout(c.t);setSync('saving');c.t=setTimeout(push,800)},[st,uid,push]);
+  const [now,setNow]=useState(new Date());
+  const [toast,setToast]=useState('');
+  const [view,setView]=useState(null);
+  const [copyBox,setCopyBox]=useState(null);
+  useEffect(()=>{const t=setInterval(()=>setNow(new Date()),1000);return ()=>clearInterval(t)},[]);
+  useEffect(()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}},[st]);
+  const flash=m=>{setToast(m);setTimeout(()=>setToast(''),2600)};
+
+  const realToday=ymd(now);
+  const today=realToday<START?START:realToday>END?END:realToday;
+  const inRange=realToday>=START&&realToday<=END;
+  const sel=view||today;
+  const phase=phaseOf(sel),week=weekOf(sel);
+  const nowMin=now.getHours()*60+now.getMinutes();
+  const todayBlocks=useMemo(()=>buildDay(today,st),[today,st.ov,st.schoolOv]);
+  const cur=inRange?todayBlocks.find(b=>!b.optional&&toMin(b.start)<=nowMin&&nowMin<toMin(b.end)):null;
+  const next=todayBlocks.find(b=>!b.optional&&(inRange?toMin(b.start)>nowMin:true)&&b!==cur)||null;
+  const wakeB=todayBlocks.find(b=>b.id===today+'-wake');
+  const phoneFree=!!(cur&&(cur.cat==='A'||cur.cat==='B'))||(inRange&&wakeB&&nowMin>=toMin(wakeB.start)&&nowMin<toMin(wakeB.start)+30);
+
+  const toggle=(path,key)=>set(s=>({...s,[path]:{...s[path],[key]:!s[path][key]}}));
+  const doneKey=(d,b)=>d+'|'+b.id;
+
+  /* progress */
+  const examItems=EXAMS.reduce((a,x)=>a+x.prep.length,0);
+  const examDone=EXAMS.reduce((a,x)=>a+x.prep.filter((_,i)=>st.exams[x.id+i]).length,0);
+  const applied=st.apps.filter(a=>a.status!=='To Apply').length;
+  const skillDone=Object.entries(st.skills).filter(([k,v])=>v&&!k.startsWith('after')).length;
+  const langP=LCOUNT.reduce((a,c)=>a+Math.min(1,(st.lang[c.k]||0)/c.t),0)/LCOUNT.length;
+  const hab=st.habits[today]||{};const habP=HABITS.filter(h=>hab[h[0]]).length/HABITS.length;
+  const streak=useMemo(()=>{let n=0;for(let d=addD(today,-1);d>=START;d=addD(d,-1)){const h=st.habits[d]||{};if(HABITS.every(x=>h[x[0]]))n++;else break}if(HABITS.every(x=>hab[x[0]]))n++;return n},[st.habits,today]);
+
+  /* export / import */
+  const save=async(filename,data,label)=>{
+    try{const type=filename.endsWith('.ics')?'text/calendar':'application/json';const blob=new Blob([data],{type});
+      if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&navigator.canShare){const f=new File([blob],filename,{type});if(navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}
+      const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);flash(label+' downloaded')}
+    catch(e){if(e&&e.name==='AbortError')return;setCopyBox({filename,data})}
+  };
+  const [paste,setPaste]=useState(null);
+  const importText=t=>{try{const o=JSON.parse(t);if(!o||o.v!==1)throw 0;set(mergeState(o));flash('Backup restored');return true}catch(e){flash('That is not a tracker backup');return false}};
+  const fileRef=useRef(null),icsRef=useRef(null);
+  const importJson=f=>{const r=new FileReader();r.onload=()=>importText(String(r.result));r.readAsText(f)};
+
+  return html`<div className="font-s min-h-screen">
+  <header className="sticky top-0 z-40 backdrop-blur bg-[#0a0c10]/85 border-b border-white/10">
+    <div className="mx-auto max-w-[1240px] px-4 py-3 flex flex-wrap items-center gap-3">
+      <div className="flex-1 min-w-[200px]"><div className="font-d text-lg font-bold leading-tight">Master planning tracker</div>
+      <button onClick=${()=>setAcct(true)} className="text-xs text-slate-400 flex items-center gap-1.5 hover:text-white min-h-[28px]"><${Ic} n=${sync==='synced'?'Cloud':sync==='saving'?'RefreshCw':sync==='error'||sync==='offline'?'CloudOff':'HardDrive'} s=${12}/>${{synced:'Synced · '+((session&&session.user.email)||''),saving:'Saving…',error:'Sync error · tap to retry',offline:'Offline · will sync later','signed-out':'Saved on this device · tap to sign in and sync',off:'Saved on this device'}[sync]}</button></div>
+      <button className=${btn} aria-label="Export JSON backup" onClick=${()=>save('master-planning-backup-'+realToday+'.json',JSON.stringify(st,null,1),'Backup')}><${Ic} n="Download"/><span className="hidden sm:inline">Export JSON</span></button>
+      <button className=${btn} aria-label="Import JSON backup" onClick=${()=>fileRef.current.click()}><${Ic} n="Upload"/><span className="hidden sm:inline">Import JSON</span></button>
+      <button className=${btn} aria-label="Paste backup" onClick=${()=>setPaste('')}><${Ic} n="ClipboardPaste"/><span className="hidden sm:inline">Paste backup</span></button>
+      <input ref=${fileRef} type="file" accept=".json,application/json" className="hidden" onChange=${e=>{e.target.files[0]&&importJson(e.target.files[0]);e.target.value=''}}/>
+    </div>
+  </header>
+
+  <main className="mx-auto max-w-[1240px] px-4 py-5 grid gap-5">
+    <${motion.section} initial=${{opacity:0,y:12}} animate=${{opacity:1,y:0}} className="rounded-3xl overflow-hidden ring-1 ring-white/10" style=${{background:'linear-gradient(135deg,#12161d,#0d1a15)'}}>
+      <div className="grid lg:grid-cols-[1.3fr_1fr] gap-0">
+        <div className="p-5 sm:p-7 grid gap-4">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="rounded-full px-3 py-1 font-semibold text-[#0a0c10]" style=${{background:phaseOf(today).color}}>${phaseOf(today).name}</span>
+            <span className="rounded-full px-3 py-1 bg-white/10 font-semibold">Week ${weekOf(today)} · ${WEEKS[weekOf(today)-1]}</span>
+            <span className="text-slate-300">${fmtDay(realToday)} · ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}</span>
+            ${!inRange&&html`<span className="text-amber-300 text-xs">Outside the plan dates: showing ${fmtDay(today)}</span>`}
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-slate-400">Right now</div>
+            <${AnimatePresence} mode="wait"><${motion.div} key=${cur?cur.id:'none'} initial=${{opacity:0,x:-10}} animate=${{opacity:1,x:0}} exit=${{opacity:0}} className="font-d text-[clamp(26px,4.5vw,44px)] font-bold leading-[1.05] mt-1">
+              ${cur?cur.title:inRange?'Free time — next block below':'Plan not running today'}</${motion.div}></${AnimatePresence}>
+            ${cur&&html`<div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-300"><${Badge} k=${cur.cat}/> ${cur.start}–${cur.end} · ${toMin(cur.end)-nowMin} min left</div>`}
+          </div>
+          ${next&&html`<div className="rounded-2xl bg-white/5 p-3 flex items-center gap-3">
+            <${Ic} n="ArrowRight" s=${18}/><div className="flex-1"><div className="text-xs text-slate-400">Up next ${inRange?'in '+(toMin(next.start)-nowMin)+' min':''}</div><div className="font-semibold">${next.start} · ${next.title}</div></div><${Badge} k=${next.cat}/></div>`}
+          <div className=${'flex items-center gap-3 rounded-2xl p-3 '+(phoneFree?'bg-rose-500/15 ring-1 ring-rose-400/40':'bg-white/5')}>
+            <${Ic} n=${phoneFree?'PhoneOff':'Smartphone'} s=${20}/><div className="text-sm"><b>${phoneFree?'Phone-free mode is on':'Phone allowed'}</b><span className="text-slate-400"> · ${phoneFree?'phone out of the room until this block ends':'phone-free: first 30 min after waking and all skill blocks'}</span></div></div>
+        </div>
+        <div className="p-5 sm:p-7 bg-black/20 border-t lg:border-t-0 lg:border-l border-white/10"><${Timer} st=${st} set=${set} now=${now} cur=${cur} next=${next}/></div>
+      </div>
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-4 p-5 border-t border-white/10 bg-black/10">
+        <${Ring} v=${examDone/examItems} label="Exam prep" sub=${examDone+'/'+examItems+' steps'} color="#fb7185"/>
+        <${Ring} v=${applied/45} label="Applications" sub=${applied+'/45'} color="#34d399"/>
+        <${Ring} v=${skillDone/28} label="Skill roadmap" sub=${skillDone+'/28'} color="#a78bfa"/>
+        <${Ring} v=${langP} label="Languages" sub="vs Jan 31 targets" color="#2dd4bf"/>
+        <${Ring} v=${habP} label="Habits today" sub=${streak+'-day streak'} color="#b8f5d0"/>
+      </div>
+    </${motion.section}>
+
+    <${TodaySection} st=${st} set=${set} sel=${sel} setView=${setView} today=${today} nowMin=${inRange&&sel===realToday?nowMin:-1} toggle=${toggle} doneKey=${doneKey} save=${save}/>
+    <${ExamsSection} st=${st} set=${set} now=${now}/>
+    <${JobSection} st=${st} set=${set} today=${realToday}/>
+    <${SkillsSection} st=${st} set=${set} today=${today}/>
+    <${LangSection} st=${st} set=${set} today=${today}/>
+    <${MealsSection} st=${st} set=${set}/>
+    <${CalSection} st=${st} set=${set} save=${save} icsRef=${icsRef} flash=${flash}/>
+    <${RulesSection} st=${st} set=${set} sel=${sel}/>
+    <p className="text-xs text-slate-500 pb-8">Everything you tick is saved on this device first. Sign in with your email to sync it between your phone and computer. Export JSON is a manual backup. Times assume your device is set to Paris time.</p>
+  </main>
+  <${Toast} msg=${toast}/>
+  <${AnimatePresence}>${acct&&html`<${Account} close=${()=>setAcct(false)} session=${session} sync=${sync} pull=${pull} flash=${flash}/>`}</${AnimatePresence}>
+  <${AnimatePresence}>${paste!==null&&html`<${motion.div} initial=${{opacity:0}} animate=${{opacity:1}} exit=${{opacity:0}} className="fixed inset-0 z-50 bg-black/70 grid place-items-center p-4" onClick=${()=>setPaste(null)}>
+    <div className=${card+' bg-[#12161d] p-5 w-full max-w-2xl grid gap-3'} onClick=${e=>e.stopPropagation()}>
+      <div className="font-d text-lg font-bold">Paste a backup</div>
+      <p className="text-sm text-slate-400">Paste the text from Export JSON (from the old tracker or another device). It replaces what this app holds now.</p>
+      <textarea value=${paste} onChange=${e=>setPaste(e.target.value)} placeholder='{"v":1, …}' className="h-60 rounded-xl bg-black/40 p-3 text-xs font-mono ring-1 ring-white/10"></textarea>
+      <div className="flex gap-2 justify-end"><button className=${btn} onClick=${()=>setPaste(null)}>Cancel</button><button className=${btnP} onClick=${()=>{if(importText(paste))setPaste(null)}}><${Ic} n="Check"/>Import</button></div>
+    </div></${motion.div}>`}</${AnimatePresence}>
+  <${AnimatePresence}>${copyBox&&html`<${motion.div} initial=${{opacity:0}} animate=${{opacity:1}} exit=${{opacity:0}} className="fixed inset-0 z-50 bg-black/70 grid place-items-center p-4" onClick=${()=>setCopyBox(null)}>
+    <div className=${card+' bg-[#12161d] p-5 w-full max-w-2xl grid gap-3'} onClick=${e=>e.stopPropagation()}>
+      <div className="font-d text-lg font-bold">Copy ${copyBox.filename}</div>
+      <p className="text-sm text-slate-400">The file couldn't be saved here. Copy the text and paste it into a file named ${copyBox.filename}.</p>
+      <textarea readOnly value=${copyBox.data} className="h-60 rounded-xl bg-black/40 p-3 text-xs font-mono ring-1 ring-white/10"></textarea>
+      <div className="flex gap-2 justify-end"><button className=${btn} onClick=${()=>setCopyBox(null)}>Close</button><button className=${btnP} onClick=${async()=>{try{await navigator.clipboard.writeText(copyBox.data);flash('Copied')}catch(e){flash('Select the text and copy it manually')}}}><${Ic} n="Copy"/>Copy</button></div>
+    </div></${motion.div}>`}</${AnimatePresence}>
+  </div>`;
+}
+
+/* ---------- focus timer ---------- */
+function Timer({st,set,now,cur,next}){
+  const t=st.timer;
+  const key=t?t.k:(st.pick||recipeFor(cur||next));
+  const R=RECIPES[key];const total=R.steps.reduce((a,s)=>a+s[1],0)*60;
+  const el=t?Math.floor(((t.run?now-t.at:0)+t.acc)/1000):0;
+  let acc=0,idx=R.steps.length-1;for(let i=0;i<R.steps.length;i++){if(el<acc+R.steps[i][1]*60){idx=i;break}acc+=R.steps[i][1]*60}
+  const done=t&&el>=total;
+  const stepLeft=done?0:acc+R.steps[idx][1]*60-el;
+  const mm=s=>pad(Math.floor(s/60))+':'+pad(s%60);
+  const start=k=>set(s=>({...s,timer:{k,at:Date.now(),acc:0,run:true}}));
+  const pause=()=>set(s=>({...s,timer:{...s.timer,acc:s.timer.acc+(Date.now()-s.timer.at),run:false}}));
+  const resume=()=>set(s=>({...s,timer:{...s.timer,at:Date.now(),run:true}}));
+  const skip=()=>set(s=>{let a=0;for(let i=0;i<=idx;i++)a+=R.steps[i][1]*60*1000;return {...s,timer:{...s.timer,acc:a,at:Date.now()}}});
+  return html`<div className="grid gap-3">
+    <div className="flex items-center gap-2"><${Ic} n="Timer" s=${18}/><div className="font-d font-bold text-lg flex-1">Focus timer</div>
+      <select aria-label="Recipe" value=${key} onChange=${e=>{const v=e.target.value;set(s=>({...s,pick:v,timer:s.timer&&s.timer.run?{k:v,at:Date.now(),acc:0,run:true}:null}))}} className="rounded-xl bg-white/10 ring-1 ring-white/15 px-2 min-h-[40px] text-sm">${Object.entries(RECIPES).map(([k,r])=>html`<option key=${k} value=${k}>${r.n}</option>`)}</select></div>
+    <div className="flex items-center gap-4">
+      <div className="relative w-28 h-28 shrink-0"><svg viewBox="0 0 100 100" className="-rotate-90 w-full h-full"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="8"/><circle cx="50" cy="50" r="44" fill="none" stroke="#b8f5d0" strokeWidth="8" strokeLinecap="round" strokeDasharray="276.5" strokeDashoffset=${276.5*(1-(t?Math.min(1,el/total):0))} style=${{transition:'stroke-dashoffset 1s linear'}}/></svg>
+        <div className="absolute inset-0 grid place-items-center text-center"><div><div className="font-d text-2xl font-bold">${t?mm(stepLeft):mm(R.steps[0][1]*60)}</div><div className="text-[11px] text-slate-400">${done?'done':t?'step left':'ready'}</div></div></div></div>
+      <ol className="grid gap-1 text-sm flex-1">${R.steps.map((s,i)=>html`<li key=${i} className=${'flex gap-2 rounded-lg px-2 py-1 '+(t&&!done&&i===idx?'bg-[#b8f5d0]/15 text-white font-semibold':t&&(i<idx||done)?'text-slate-500 line-through':'text-slate-300')}><span className="w-9 shrink-0 tabular-nums">${s[1]}m</span><span>${s[0]}</span></li>`)}</ol>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      ${!t||done?html`<button className=${btnP} onClick=${()=>start(key)}><${Ic} n="Play"/>Start ${R.n.split(' · ')[0]}</button>`:t.run?html`<button className=${btnP} onClick=${pause}><${Ic} n="Pause"/>Pause</button>`:html`<button className=${btnP} onClick=${resume}><${Ic} n="Play"/>Resume</button>`}
+      ${t&&!done&&html`<button className=${btn} onClick=${skip}><${Ic} n="SkipForward"/>Next step</button>`}
+      ${t&&html`<button className=${btn} onClick=${()=>set(s=>({...s,timer:null}))}><${Ic} n="RotateCcw"/>Reset</button>`}
+    </div>
+    <p className="text-xs text-slate-500">The timer keeps running if you close the page and come back.</p>
+  </div>`;
+}
+
+/* ---------- today & week ---------- */
+function TodaySection({st,set,sel,setView,today,nowMin,toggle,doneKey}){
+  const blocks=buildDay(sel,st);
+  const ov=st.ov[sel]||{};
+  const real=blocks.filter(b=>!b.optional);
+  const dn=real.filter(b=>st.done[doneKey(sel,b)]).length;
+  const wk=weekOf(sel);const wStart=addD(START,(wk-1)*7);
+  const hab=st.habits[sel]||{};
+  const setOv=k=>set(s=>({...s,ov:{...s.ov,[sel]:{...(s.ov[sel]||{}),[k]:!ov[k]}}}));
+  const hasRun=blocks.some(b=>b.cat==='RUN'),hasClimb=blocks.some(b=>b.cat==='CLIMB');
+  return html`<${Section} id="today" title="Today & week timeline" icon="CalendarDays" st=${st} set=${set}>
+    <div className="flex flex-wrap items-center gap-2 mb-4">
+      <button className=${btn} aria-label="Previous day" onClick=${()=>setView(sel>START?addD(sel,-1):sel)}><${Ic} n="ChevronLeft"/></button>
+      <div className="flex-1 min-w-[160px]"><div className="font-d text-xl font-bold">${fmtDay(sel)}${sel===today?' · today':''}</div><div className="text-xs text-slate-400">${phaseOf(sel).name} · Week ${wk} · ${dn}/${real.length} done</div></div>
+      ${sel!==today&&html`<button className=${btn} onClick=${()=>setView(null)}>Today</button>`}
+      <button className=${btn} aria-label="Next day" onClick=${()=>setView(sel<END?addD(sel,1):sel)}><${Ic} n="ChevronRight"/></button>
+    </div>
+    <div className="scroll -mx-1 px-1 mb-4"><div className="flex gap-2 min-w-max">${Array.from({length:7},(_,i)=>addD(wStart,i)).map(d=>{const bl=buildDay(d,st).filter(b=>!b.optional);const p=bl.filter(b=>st.done[doneKey(d,b)]).length/bl.length;const ex=bl.some(b=>b.cat==='EVAL');
+      return html`<button key=${d} onClick=${()=>setView(d)} className=${'w-[84px] rounded-xl p-2 text-left ring-1 transition '+(d===sel?'ring-[#b8f5d0] bg-[#b8f5d0]/10':'ring-white/10 bg-white/[.03] hover:bg-white/[.07]')}>
+        <div className="text-xs text-slate-400">${WD[dow(d)]}</div><div className="font-d font-bold">${parseD(d).getDate()} ${MO[parseD(d).getMonth()]}</div>
+        <div className="mt-1"><${Bar} v=${p} color=${ex?'#fb7185':'#b8f5d0'}/></div>${ex&&html`<div className="text-[10px] text-rose-300 mt-1">exam</div>`}</button>`})}</div></div>
+    <div className="scroll mb-4"><div className="flex gap-1.5 min-w-max">${Array.from({length:7},(_,i)=>i+1).map(w=>html`<button key=${w} onClick=${()=>setView(addD(START,(w-1)*7))} className=${'rounded-full px-3 min-h-[36px] text-xs font-semibold ring-1 '+(w===wk?'bg-white text-[#0a0c10] ring-white':'ring-white/15 text-slate-300')}>W${w}</button>`)}</div></div>
+
+    <div className="grid lg:grid-cols-[1fr_300px] gap-5">
+      <ul className="grid gap-2">${blocks.map(b=>{const k=doneKey(sel,b),on=!!st.done[k];const live=nowMin>=toMin(b.start)&&nowMin<toMin(b.end);
+        return html`<${motion.li} layout key=${b.id} className=${'flex items-start gap-3 rounded-xl p-3 ring-1 '+(live?'ring-[#b8f5d0] bg-[#b8f5d0]/[.07]':b.optional?'ring-white/5 opacity-60':'ring-white/10 bg-white/[.02]')}>
+          ${b.optional?html`<span className="w-7 h-7 grid place-items-center text-slate-500"><${Ic} n="Info"/></span>`:html`<${Check} on=${on} label=${'Done: '+b.title} onClick=${()=>toggle('done',k)}/>`}
+          <div className="flex-1"><div className="flex flex-wrap items-center gap-2"><span className="tabular-nums text-sm text-slate-400">${b.start}–${b.end}</span><${Badge} k=${b.cat}/>${b.moved&&html`<span className="text-[11px] text-amber-300">updated from .ics</span>`}${live&&html`<span className="text-[11px] font-semibold text-[#b8f5d0]">now</span>`}</div>
+            <div className=${'mt-0.5 '+(on?'line-through text-slate-500':'')}>${b.title}</div></div>
+          <a href=${gcal(b,sel)} target="_blank" rel="noopener" className="grid place-items-center w-10 h-10 rounded-lg hover:bg-white/10 text-slate-400" aria-label=${'Add to Google Calendar: '+b.title} title="Add to Google Calendar"><${Ic} n="CalendarPlus" s=${18}/></a>
+        </${motion.li}>`})}</ul>
+      <div className="grid gap-4 content-start">
+        <div className=${card+' p-4'}><div className="font-semibold mb-2 flex items-center gap-2"><${Ic} n="Flame"/>Daily habits</div>
+          <ul className="grid gap-2">${HABITS.map(([k,l])=>html`<li key=${k} className="flex items-center gap-2 text-sm"><${Check} on=${hab[k]} label=${l} onClick=${()=>set(s=>({...s,habits:{...s.habits,[sel]:{...(s.habits[sel]||{}),[k]:!hab[k]}}}))}/>${l}</li>`)}</ul></div>
+        <div className=${card+' p-4'}><div className="font-semibold mb-2 flex items-center gap-2"><${Ic} n="Shuffle"/>Buffer rules for this day</div>
+          <div className="grid gap-2">${[['moveRun','Move run to the afternoon (08:00 conflict)',hasRun],['gym','Climbing wall closed → gym upper/grip',hasClimb],['dropSkill','Evening class: drop the skill block',true],['minimum','Minimum day (sick or exhausted)',true]].filter(x=>x[2]).map(([k,l])=>html`<label key=${k} className="flex items-center gap-3 text-sm min-h-[40px] cursor-pointer"><span className=${'relative w-11 h-6 rounded-full transition '+(ov[k]?'bg-[#b8f5d0]':'bg-white/15')}><input type="checkbox" className="sr-only" checked=${!!ov[k]} onChange=${()=>setOv(k)}/><${motion.span} className="absolute top-0.5 w-5 h-5 rounded-full bg-white" animate=${{left:ov[k]?22:2}}/></span>${l}</label>`)}</div></div>
+      </div>
+    </div>
+  </${Section}>`;
+}
+
+/* ---------- exams ---------- */
+function ExamsSection({st,set,now}){
+  return html`<${Section} id="exams" title="Exams & rules" icon="ShieldAlert" st=${st} set=${set}>
+    <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">${EXAMS.map(x=>{const d=parseD(x.d);const [h,m]=x.s.split(':');d.setHours(+h,+m);const diff=d-now;const past=diff<0;
+      const dd=Math.floor(diff/864e5),hh=Math.floor(diff/36e5)%24,mi=Math.floor(diff/6e4)%60;const p=x.prep.filter((_,i)=>st.exams[x.id+i]).length;
+      return html`<${motion.div} key=${x.id} whileHover=${{y:-2}} className=${'rounded-2xl p-4 ring-1 '+(past?'ring-white/5 bg-white/[.02] opacity-70':dd<3?'ring-rose-400/50 bg-rose-500/[.07]':'ring-white/10 bg-white/[.03]')}>
+        <div className="flex items-start gap-2"><div className="flex-1"><div className="text-xs text-slate-400">${fmtDay(x.d)} · ${x.s}–${x.e}</div><div className="font-d font-bold text-lg leading-tight mt-0.5">${x.t}</div></div>
+          <a href=${gcal({title:'EVAL '+x.t,start:x.s,end:x.e,cat:'EVAL'},x.d,'Allowed: '+x.allowed)} target="_blank" rel="noopener" className="grid place-items-center w-10 h-10 rounded-lg hover:bg-white/10 text-slate-400" title="Add to Google Calendar" aria-label=${'Add '+x.t+' to Google Calendar'}><${Ic} n="CalendarPlus" s=${18}/></a></div>
+        <div className=${'font-d text-2xl font-bold my-2 tabular-nums '+(past?'text-slate-500':'text-rose-300')}>${past?'Done':dd+'d '+pad(hh)+'h '+pad(mi)+'m'}</div>
+        <div className="text-sm text-slate-300 mb-3"><b>Allowed:</b> ${x.allowed}</div>
+        <${Bar} v=${p/x.prep.length} color="#fb7185"/>
+        <ul className="grid gap-1.5 mt-3">${x.prep.map((it,i)=>html`<li key=${i} className="flex items-center gap-2 text-sm"><${Check} on=${st.exams[x.id+i]} label=${it} onClick=${()=>set(s=>({...s,exams:{...s.exams,[x.id+i]:!s.exams[x.id+i]}}))}/><span className=${st.exams[x.id+i]?'line-through text-slate-500':''}>${it}</span></li>`)}</ul>
+      </${motion.div}>`})}</div>
+    <p className="text-sm text-slate-400 mt-4"><b className="text-slate-200">Revision order:</b> Optim (Dec 14–16) → Pilot (Dec 15–17) → ConcepIngeSys + Enjeux (Dec 17–18). January: OptimDiscrete until Jan 20, AmeliorCont until Jan 26, MecaCont in parallel from Jan 22.</p>
+  </${Section}>`;
+}
+
+/* ---------- internship CRM ---------- */
+const STAT=['To Apply','Applied','Follow-Up Due','Interview','Closed'];
+const STC={'To Apply':'bg-slate-500/20 text-slate-200','Applied':'bg-sky-500/20 text-sky-200','Follow-Up Due':'bg-amber-500/20 text-amber-200','Interview':'bg-emerald-500/20 text-emerald-200','Closed':'bg-white/5 text-slate-400'};
+function JobSection({st,set,today}){
+  const [f,setF]=useState({company:'',role:'',link:''});const [flt,setFlt]=useState('All');
+  const apps=st.apps.map(a=>a.status==='Applied'&&a.applied&&addD(a.applied,10)<=today?{...a,status:'Follow-Up Due'}:a);
+  const upd=(id,o)=>set(s=>({...s,apps:s.apps.map(a=>a.id===id?{...a,...o}:a)}));
+  const add=e=>{e.preventDefault();if(!f.company.trim())return;set(s=>({...s,apps:[{id:Date.now(),company:f.company.trim(),role:f.role.trim(),link:f.link.trim(),status:'To Apply',applied:''},...s.apps]}));setF({company:'',role:'',link:''})};
+  const applied=apps.filter(a=>a.status!=='To Apply').length;
+  const inp='rounded-xl bg-white/5 ring-1 ring-white/15 px-3 min-h-[44px]';
+  return html`<${Section} id="job" title="Internship pipeline" icon="Briefcase" st=${st} set=${set} right=${html`<span className="text-sm text-slate-300 hidden sm:block">${applied}/45 applied · ${st.outreach}/25 outreach</span>`}>
+    <div className="grid md:grid-cols-3 gap-3 mb-4">
+      <div className=${card+' p-4'}><div className="text-xs text-slate-400">Applications</div><div className="font-d text-3xl font-bold">${applied}<span className="text-base text-slate-400">/45</span></div><${Bar} v=${applied/45} color="#34d399"/></div>
+      <div className=${card+' p-4'}><div className="text-xs text-slate-400">Outreach messages</div><div className="flex items-center gap-2"><div className="font-d text-3xl font-bold flex-1">${st.outreach}<span className="text-base text-slate-400">/25</span></div>
+        <button className=${btn} aria-label="Remove one outreach" onClick=${()=>set(s=>({...s,outreach:Math.max(0,s.outreach-1)}))}><${Ic} n="Minus"/></button><button className=${btn} aria-label="Add one outreach" onClick=${()=>set(s=>({...s,outreach:s.outreach+1}))}><${Ic} n="Plus"/></button></div><${Bar} v=${st.outreach/25} color="#34d399"/></div>
+      <div className=${card+' p-4 text-sm'}><div className="text-xs text-slate-400 mb-1">JOB block recipe (use the focus timer)</div>${RECIPES.job.steps.map(s=>html`<div key=${s[0]} className="flex gap-2"><span className="w-10 tabular-nums text-slate-400">${s[1]}m</span>${s[0]}</div>`)}</div>
+    </div>
+    <form onSubmit=${add} className="grid sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 mb-3">
+      <input className=${inp} placeholder="Company" value=${f.company} onChange=${e=>setF({...f,company:e.target.value})} aria-label="Company"/>
+      <input className=${inp} placeholder="Role" value=${f.role} onChange=${e=>setF({...f,role:e.target.value})} aria-label="Role"/>
+      <input className=${inp} placeholder="Link (https://…)" value=${f.link} onChange=${e=>setF({...f,link:e.target.value})} aria-label="Link"/>
+      <button className=${btnP}><${Ic} n="Plus"/>Add</button></form>
+    <div className="flex flex-wrap gap-1.5 mb-3">${['All',...STAT].map(s=>html`<button key=${s} onClick=${()=>setFlt(s)} className=${'rounded-full px-3 min-h-[36px] text-xs font-semibold ring-1 '+(flt===s?'bg-white text-[#0a0c10] ring-white':'ring-white/15')}>${s} ${s==='All'?apps.length:apps.filter(a=>a.status===s).length}</button>`)}</div>
+    ${apps.length===0?html`<p className="text-sm text-slate-400 py-6 text-center">No applications yet. Add the companies from your 30-company list.</p>`:html`
+    <ul className="grid gap-2"><${AnimatePresence}>${apps.filter(a=>flt==='All'||a.status===flt).map(a=>html`<${motion.li} layout key=${a.id} initial=${{opacity:0,y:6}} animate=${{opacity:1,y:0}} exit=${{opacity:0,x:-20}} className="flex flex-wrap items-center gap-2 rounded-xl p-3 ring-1 ring-white/10 bg-white/[.02]">
+      <div className="flex-1 min-w-[160px]"><div className="font-semibold">${/^https:\/\//.test(a.link)?html`<a href=${a.link} target="_blank" rel="noopener" className="underline decoration-white/30">${a.company}</a>`:a.company}</div><div className="text-xs text-slate-400">${a.role||'Role not set'}${a.applied?' · applied '+fmtDay(a.applied)+' · follow up '+fmtDay(addD(a.applied,10)):''}</div></div>
+      <span className=${'rounded-full px-2.5 py-1 text-xs font-semibold '+STC[a.status]}>${a.status}</span>
+      <select aria-label="Status" value=${st.apps.find(x=>x.id===a.id).status} onChange=${e=>{const v=e.target.value;upd(a.id,{status:v,applied:(v!=='To Apply'&&!a.applied)?today:a.applied})}} className="rounded-xl bg-white/10 ring-1 ring-white/15 px-2 min-h-[40px] text-sm">${STAT.map(s=>html`<option key=${s}>${s}</option>`)}</select>
+      ${a.status==='Follow-Up Due'&&html`<button className=${btn} onClick=${()=>upd(a.id,{applied:today,status:'Applied'})}>Followed up</button>`}
+      <button className="grid place-items-center w-10 h-10 rounded-lg hover:bg-white/10 text-slate-400" aria-label=${'Delete '+a.company} onClick=${()=>set(s=>({...s,apps:s.apps.filter(x=>x.id!==a.id)}))}><${Ic} n="Trash2"/></button>
+    </${motion.li}>`)}</${AnimatePresence}></ul>`}
+    <div className="scroll mt-5"><table className="w-full text-sm"><thead><tr className="text-left text-slate-400"><th className="py-2 pr-3">Week</th><th className="pr-3">Hours</th><th>Output target</th></tr></thead><tbody>${JOBWEEKS.map((w,i)=>html`<tr key=${i} className="border-t border-white/5"><td className="py-2 pr-3 font-semibold">W${i+1}</td><td className="pr-3 tabular-nums">${w[0]} h</td><td className="text-slate-300">${w[1]}</td></tr>`)}</tbody></table></div>
+  </${Section}>`;
+}
+
+/* ---------- skills ---------- */
+function SkillsSection({st,set,today}){
+  const wk=weekOf(today);
+  return html`<${Section} id="skills" title="7-week skill & game roadmap" icon="Gamepad2" st=${st} set=${set}>
+    <p className="text-sm text-slate-300 mb-4">First release: <b>Rift Survivor</b>, a top-down 2D wave survival game in Unity 6 (Fire + Ice spells, 2–3 enemy types, score), free on itch.io around Feb 21. Pace: about 1 h of game dev a day, 5 days a week. Blender builds skills for Aether & Iron later. This week is <b>W${wk}</b>.</p>
+    <div className="grid md:grid-cols-2 gap-3">${SKILLS.map(sk=>{const d=sk.m.filter((_,i)=>st.skills[sk.k+i]).length;const rk={code:'code',game:'game',draw:'draw','3d':'model'}[sk.k];
+      return html`<div key=${sk.k} className=${card+' p-4'}>
+        <div className="flex items-center gap-2 mb-2"><${Ic} n=${sk.i} s=${18}/><div className="font-d font-bold text-lg flex-1">${sk.n}</div><span className="text-sm text-slate-400">${d}/7</span></div>
+        <${Bar} v=${d/7} color="#a78bfa"/>
+        <div className="flex flex-wrap gap-1.5 my-3">${sk.res.map(r=>html`<a key=${r[1]} href=${r[1]} target="_blank" rel="noopener" className="inline-flex items-center gap-1 rounded-full bg-white/5 ring-1 ring-white/10 px-2.5 py-1 text-xs hover:bg-white/10">${r[0]}<${Ic} n="ExternalLink" s=${12}/></a>`)}</div>
+        <div className="text-xs text-slate-400 mb-2">Session: ${RECIPES[rk].steps.map(s=>s[1]+'m '+s[0].charAt(0).toLowerCase()+s[0].slice(1)).join(' → ')}</div>
+        <ul className="grid gap-1.5">${sk.m.map((m,i)=>html`<li key=${i} className=${'flex items-center gap-2 rounded-lg px-1 text-sm '+(i+1===wk?'bg-violet-500/10':'')}><${Check} on=${st.skills[sk.k+i]} label=${m} onClick=${()=>set(s=>({...s,skills:{...s.skills,[sk.k+i]:!s.skills[sk.k+i]}}))}/><span className="w-8 text-xs text-slate-400">W${i+1}</span><span className=${st.skills[sk.k+i]?'line-through text-slate-500':''}>${m}</span></li>`)}</ul>
+      </div>`})}</div>
+    <div className="grid md:grid-cols-2 gap-3 mt-3">
+      <div className=${card+' p-4'}><div className="font-semibold mb-2 flex items-center gap-2"><${Ic} n="Rocket"/>After this plan: road to release</div>
+        <ul className="grid gap-1.5">${AFTER.map((m,i)=>html`<li key=${i} className="flex items-center gap-2 text-sm"><${Check} on=${st.skills['after'+i]} label=${m[1]} onClick=${()=>set(s=>({...s,skills:{...s.skills,['after'+i]:!s.skills['after'+i]}}))}/><span className="w-24 shrink-0 text-xs text-slate-400">${m[0]}</span><span className=${st.skills['after'+i]?'line-through text-slate-500':''}>${m[1]}</span></li>`)}</ul></div>
+      <${Ideas} st=${st} set=${set}/>
+    </div>
+  </${Section}>`;
+}
+const AFTER=[['Feb 1–7','Sounds, menu, game over + restart'],['Feb 8–14','Playtest with 5 friends'],['Feb 15–20','Fixes from playtest'],['~Feb 21','Release Rift Survivor free on itch.io'],['After release','Back to Aether & Iron: rest of Phase 0, then Phase 1']];
+function Ideas({st,set}){
+  const [v,setV]=useState('');const ideas=st.ideas||[];
+  const add=e=>{e.preventDefault();const t=v.trim();if(!t)return;set(s=>({...s,ideas:[{id:Date.now(),t},...(s.ideas||[])]}));setV('')};
+  return html`<div className=${card+' p-4'}><div className="font-semibold mb-1 flex items-center gap-2"><${Ic} n="Lightbulb"/>Next-game list</div>
+    <p className="text-xs text-slate-400 mb-2">Feature freeze after Jan 31: new ideas go here, not into Rift Survivor.</p>
+    <form onSubmit=${add} className="flex gap-2 mb-2"><input value=${v} onChange=${e=>setV(e.target.value)} placeholder="New idea" aria-label="New idea" className="flex-1 rounded-xl bg-white/5 ring-1 ring-white/15 px-3 min-h-[44px]"/><button className=${btnP} aria-label="Add idea"><${Ic} n="Plus"/></button></form>
+    <ul className="grid gap-1">${ideas.map(i=>html`<li key=${i.id} className="flex items-center gap-2 text-sm rounded-lg px-2 py-1 bg-white/[.03]"><span className="flex-1">${i.t}</span><button className="w-9 h-9 grid place-items-center rounded-lg hover:bg-white/10 text-slate-400" aria-label=${'Delete idea '+i.t} onClick=${()=>set(s=>({...s,ideas:(s.ideas||[]).filter(x=>x.id!==i.id)}))}><${Ic} n="Trash2" s=${14}/></button></li>`)}</ul></div>`;
+}
+
+/* ---------- languages ---------- */
+function LangSection({st,set,today}){
+  const l=LANGS[dow(today)];const ankiDone=!!st.anki[today];
+  const ankiDays=Object.values(st.anki).filter(Boolean).length;
+  return html`<${Section} id="lang" title="Languages" icon="Languages" st=${st} set=${set}>
+    <div className="grid md:grid-cols-[1fr_1.2fr] gap-4">
+      <div className="rounded-2xl p-5 bg-teal-500/10 ring-1 ring-teal-400/30">
+        <div className="text-xs text-teal-200">Today · ${fmtDay(today)}</div>
+        <div className="font-d text-3xl font-bold mt-1">${l}</div>
+        <div className="text-sm text-slate-300 mt-1">${crunch(today)?'Exam week: 10 min of flashcards only.':longLang(today)?'Break day: 60 min, 20 min per language.':'25-min block at 21:30 + audio on the lunch walk.'}</div>
+        <div className="grid gap-1 mt-3 text-sm">${RECIPES.lang.steps.map(s=>html`<div key=${s[0]} className="flex gap-2"><span className="w-10 text-teal-200 tabular-nums">${s[1]}m</span>${s[0]}</div>`)}</div>
+        <div className="flex flex-wrap gap-2 mt-4"><button className=${btnP} onClick=${()=>set(s=>({...s,timer:{k:'lang',at:Date.now(),acc:0,run:true}}))}><${Ic} n="Play"/>Start 25-min timer</button>
+          <label className="flex items-center gap-2 text-sm"><${Check} on=${ankiDone} label="Anki done today" onClick=${()=>set(s=>({...s,anki:{...s.anki,[today]:!ankiDone}}))}/>Anki done today · ${ankiDays} days</label></div>
+        <div className="text-xs text-slate-400 mt-4">Rotation: Mon/Thu Spanish · Tue/Fri German · Wed/Sat Mandarin · Sun weakest language</div>
+      </div>
+      <ul className="grid gap-3">${LCOUNT.map(c=>{const v=st.lang[c.k]||0;const step=c.u==='words'?5:1;
+        return html`<li key=${c.k} className=${card+' p-3'}><div className="flex items-center gap-2"><a href=${c.href} target="_blank" rel="noopener" className="flex-1 text-sm font-semibold hover:underline">${c.l}</a>
+          <button className=${btn} aria-label=${'Decrease '+c.l} onClick=${()=>set(s=>({...s,lang:{...s.lang,[c.k]:Math.max(0,v-step)}}))}><${Ic} n="Minus"/></button>
+          <div className="w-20 text-center font-d font-bold tabular-nums">${v}<span className="text-xs text-slate-400">/${c.t}</span></div>
+          <button className=${btn} aria-label=${'Increase '+c.l} onClick=${()=>set(s=>({...s,lang:{...s.lang,[c.k]:v+step}}))}><${Ic} n="Plus"/></button></div>
+          <div className="mt-2"><${Bar} v=${v/c.t} color="#2dd4bf"/></div></li>`})}</ul>
+    </div>
+  </${Section}>`;
+}
+
+/* ---------- meals ---------- */
+function MealsSection({st,set}){
+  const [flt,setFlt]=useState('All');
+  const m=st.meals;const upd=(k,id)=>set(s=>({...s,meals:{...s.meals,[k]:{...s.meals[k],[id]:!s.meals[k][id]}}}));
+  const total=GROCERY.reduce((a,g)=>a+g[1],0);const bought=GROCERY.filter(g=>m.grocery[g[0]]).reduce((a,g)=>a+g[1],0);
+  const prots=['All','Chicken','Beef','Eggs','Legumes','Fish','Dairy'];
+  const MealCard=({x,kind})=>{const id=kind+x.n;const on=m.picked[id];return html`<${motion.button} layout key=${id} onClick=${()=>upd('picked',id)} whileTap=${{scale:.97}} className=${'text-left rounded-2xl p-3 ring-1 transition '+(on?'ring-lime-300 bg-lime-400/10':'ring-white/10 bg-white/[.03] hover:bg-white/[.06]')}>
+    <div className="flex items-center gap-2 text-xs text-slate-400"><span className="rounded-full bg-white/10 px-2 py-0.5">${x.p}</span>~${x.c.toFixed(2)} € · ${x.m} min${on&&html`<span className="ml-auto text-lime-300 font-semibold">this week</span>`}</div>
+    <div className="mt-1 font-semibold leading-snug">${x.n}</div></${motion.button}>`};
+  return html`<${Section} id="meals" title="Halal budget meals & groceries" icon="Utensils" st=${st} set=${set}>
+    <div className="flex flex-wrap gap-1.5 mb-3">${prots.map(p=>html`<button key=${p} onClick=${()=>setFlt(p)} className=${'rounded-full px-3 min-h-[36px] text-xs font-semibold ring-1 '+(flt===p?'bg-white text-[#0a0c10] ring-white':'ring-white/15')}>${p}</button>`)}</div>
+    <div className="text-sm font-semibold text-slate-300 mb-2">Breakfasts (5 min) · tap to plan this week</div>
+    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">${BREAKFASTS.filter(x=>flt==='All'||x.p===flt).map(x=>html`<${MealCard} key=${x.n} x=${x} kind="b"/>`)}</div>
+    <div className="text-sm font-semibold text-slate-300 mb-2">Lunches & dinners (15–25 min)</div>
+    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 mb-5">${MEALS.filter(x=>flt==='All'||x.p===flt).map(x=>html`<${MealCard} key=${x.n} x=${x} kind="m"/>`)}</div>
+    <div className="grid md:grid-cols-2 gap-4">
+      <div className=${card+' p-4'}><div className="flex items-center gap-2 mb-2"><${Ic} n="ShoppingCart"/><div className="font-semibold flex-1">Weekly grocery list</div><span className="text-sm tabular-nums">${bought.toFixed(2)} / ${total.toFixed(2)} €</span></div>
+        <ul className="grid gap-1.5">${GROCERY.map(g=>html`<li key=${g[0]} className="flex items-center gap-2 text-sm"><${Check} on=${m.grocery[g[0]]} label=${g[0]} onClick=${()=>upd('grocery',g[0])}/><span className=${'flex-1 '+(m.grocery[g[0]]?'line-through text-slate-500':'')}>${g[0]}</span><span className="tabular-nums text-slate-400">${g[1].toFixed(2)} €</span></li>`)}</ul>
+        <button className=${btn+' mt-3'} onClick=${()=>set(s=>({...s,meals:{...s.meals,grocery:{}}}))}><${Ic} n="RotateCcw"/>New week</button>
+        <p className="text-xs text-slate-500 mt-2">Rough discount-store estimates, not looked-up prices.</p></div>
+      <div className=${card+' p-4'}><div className="flex items-center gap-2 mb-2"><${Ic} n="Package"/><div className="font-semibold flex-1">Cupboard staples in stock</div><span className="text-sm">${STAPLES.filter(x=>m.staples[x]).length}/${STAPLES.length}</span></div>
+        <div className="flex flex-wrap gap-1.5">${STAPLES.map(x=>html`<button key=${x} onClick=${()=>upd('staples',x)} className=${'rounded-full px-3 min-h-[36px] text-sm ring-1 transition '+(m.staples[x]?'bg-lime-400/15 ring-lime-300 text-lime-200':'ring-white/15 text-slate-400')}>${x}</button>`)}</div>
+        <p className="text-xs text-slate-500 mt-3">Snacks between revision blocks: boiled eggs, skyr, bananas, peanut butter on bread, roasted chickpeas.</p></div>
+    </div>
+  </${Section}>`;
+}
+
+/* ---------- calendar ---------- */
+function CalSection({st,set,save,icsRef,flash}){
+  const [diff,setDiff]=useState(null);const [drag,setDrag]=useState(false);
+  const exportWeek=w=>{const days=w?Array.from({length:7},(_,i)=>addD(START,(w-1)*7+i)):DAYS;save(w?`master-planning-week-${w}.ics`:'master-planning-full.ics',buildIcs(days,st),'Calendar file')};
+  const read=f=>{const r=new FileReader();r.onload=()=>{const ev=parseIcs(String(r.result));if(!ev.length){flash('No school events found in that file for Dec 14 – Jan 31');return}
+    const base=Object.fromEntries(S.map(e=>[e.uid,e]));const seen=new Set();const out=[];
+    ev.forEach(e=>{seen.add(e.uid);const b=base[e.uid];if(!b)out.push({type:'New',e});else if(b.date!==e.date||b.icsStart!==e.start||b.icsEnd!==e.end)out.push({type:'Moved',e,b})});
+    S.forEach(b=>{if(!seen.has(b.uid))out.push({type:'Removed',b})});
+    setDiff(out)};r.readAsText(f)};
+  const apply=()=>{set(s=>{const o={...s.schoolOv};diff.forEach(x=>{if(x.type==='Moved')o[x.b.uid]={date:x.e.date,start:x.e.start,end:x.e.end};if(x.type==='Removed')o[x.b.uid]={removed:true};if(x.type==='New')o[x.e.uid]={added:true,uid:x.e.uid,date:x.e.date,start:x.e.start,end:x.e.end,title:x.e.title,cat:x.e.ev?'EVAL':'CLASS'}});return {...s,schoolOv:o}});flash('Changes applied to your plan');setDiff(null)};
+  const TC={New:'bg-emerald-500/20 text-emerald-200',Moved:'bg-amber-500/20 text-amber-200',Removed:'bg-rose-500/20 text-rose-200'};
+  return html`<${Section} id="cal" title="Google Calendar & .ics" icon="CalendarPlus" st=${st} set=${set}>
+    <p className="text-sm text-slate-300 mb-3">Every block and exam card has an add-to-Google-Calendar button. To bring a whole week in at once, export an .ics file and import it in Google Calendar (Settings → Import & export).</p>
+    <div className="flex flex-wrap gap-2 mb-5">${[1,2,3,4,5,6,7].map(w=>html`<button key=${w} className=${btn} onClick=${()=>exportWeek(w)}><${Ic} n="Download" s=${14}/>Week ${w}</button>`)}<button className=${btnP} onClick=${()=>exportWeek(0)}><${Ic} n="Download"/>Full 7 weeks</button></div>
+    <div onDragOver=${e=>{e.preventDefault();setDrag(true)}} onDragLeave=${()=>setDrag(false)} onDrop=${e=>{e.preventDefault();setDrag(false);e.dataTransfer.files[0]&&read(e.dataTransfer.files[0])}}
+      className=${'rounded-2xl border-2 border-dashed p-6 text-center transition '+(drag?'border-[#b8f5d0] bg-[#b8f5d0]/5':'border-white/15')}>
+      <${Ic} n="FileUp" s=${28} c="mx-auto mb-2 text-slate-400"/>
+      <div className="font-semibold">Upload updated school .ics</div>
+      <div className="text-sm text-slate-400 mb-3">Your Sunday 11:30 check: drop the fresh IMT Mines Albi export here. APS sports and info-only events are ignored.</div>
+      <button className=${btn} onClick=${()=>icsRef.current.click()}>Choose file</button>
+      <input ref=${icsRef} type="file" accept=".ics,text/calendar" className="hidden" onChange=${e=>{e.target.files[0]&&read(e.target.files[0]);e.target.value=''}}/>
+    </div>
+    ${Object.keys(st.schoolOv).length>0&&html`<div className="flex items-center gap-2 mt-3 text-sm text-amber-200"><${Ic} n="AlertTriangle"/>${Object.keys(st.schoolOv).length} school change(s) applied to your plan.<button className=${btn} onClick=${()=>set(s=>({...s,schoolOv:{}}))}>Undo all</button></div>`}
+    ${diff&&html`<div className="mt-4">${diff.length===0?html`<p className="text-emerald-300 font-semibold">No changes: your plan matches the school calendar.</p>`:html`
+      <div className="font-semibold mb-2">${diff.length} change(s) found</div>
+      <ul className="grid gap-2 mb-3">${diff.map((x,i)=>html`<li key=${i} className="flex flex-wrap items-center gap-2 rounded-xl p-3 ring-1 ring-white/10 text-sm"><span className=${'rounded-full px-2 py-0.5 text-xs font-semibold '+TC[x.type]}>${x.type}</span>
+        <span className="flex-1">${x.type==='Removed'?x.b.title+' · was '+fmtDay(x.b.date)+' '+x.b.icsStart:x.type==='Moved'?x.b.title+' · '+fmtDay(x.b.date)+' '+x.b.icsStart+' → '+fmtDay(x.e.date)+' '+x.e.start+'–'+x.e.end:x.e.title+' · '+fmtDay(x.e.date)+' '+x.e.start+'–'+x.e.end}</span></li>`)}</ul>
+      <div className="flex gap-2"><button className=${btnP} onClick=${apply}><${Ic} n="Check"/>Apply to my plan</button><button className=${btn} onClick=${()=>setDiff(null)}>Dismiss</button></div>`}</div>`}
+  </${Section}>`;
+}
+
+/* ---------- buffer rules ---------- */
+function RulesSection({st,set,sel}){
+  return html`<${Section} id="rules" title="Buffer rules" icon="Shuffle" st=${st} set=${set}>
+    <p className="text-sm text-slate-300 mb-3">When something moves, cut in this order: skill track first, then JOB (to Sunday), then revision. Training, sleep and reading stay. Rules 4, 5, 7 and 8 have one-click toggles; rule 9 has its idea list in the Skills section in the Today panel.</p>
+    <ol className="grid gap-2">${RULES.map((r,i)=>html`<li key=${i} className="flex gap-3 rounded-xl p-3 bg-white/[.03] ring-1 ring-white/10 text-sm"><span className="font-d font-bold text-[#b8f5d0] w-5">${i+1}</span><span>${r}</span></li>`)}</ol>
+  </${Section}>`;
+}
+
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+try{ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`)}catch(e){document.getElementById('root').innerHTML='<p style="padding:24px">The tracker could not start. Reload the page.</p>';console.error(e)}
+}
+</script>
+</body>
+</html>
